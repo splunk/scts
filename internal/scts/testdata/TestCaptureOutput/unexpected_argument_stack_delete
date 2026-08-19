@@ -1,0 +1,6 @@
+scts stack delete foo bar
+-- stdout --
+-- stderr --
+unexpected argument: bar
+-- exit-code --
+1

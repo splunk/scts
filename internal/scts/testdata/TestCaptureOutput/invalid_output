@@ -1,0 +1,10 @@
+scts --output foobar
+scts stack --output foobar
+scts login --output foobar
+scts stack create --output foobar
+scts --output foobar stack create
+-- stdout --
+-- stderr --
+invalid value "foobar" for flag -output: invalid output mode: "foobar"
+-- exit-code --
+1

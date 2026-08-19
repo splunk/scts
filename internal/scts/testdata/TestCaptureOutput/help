@@ -1,0 +1,29 @@
+scts
+scts -h
+scts -help
+-- stdout --
+NAME:
+   scts - SCTS CLI
+
+USAGE:
+   scts [global options] [command [command options]]
+
+VERSION:
+   test-version
+
+DESCRIPTION:
+   SCTS CLI
+
+COMMANDS:
+   stack    stack management
+   login    login
+   help, h  Shows a list of commands or help for one command
+
+GLOBAL OPTIONS:
+   --version        print the SCTS CLI version
+   --config string  SCTS global confiugraion file (default: /home/user/.config/scts/scts.json)
+   --output string  output format: [text json] (default: text)
+   --help, -h       show help
+-- stderr --
+-- exit-code --
+0

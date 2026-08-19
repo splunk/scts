@@ -1,0 +1,22 @@
+scts stack get --help
+scts stack get -h
+scts stack --help get
+-- stdout --
+NAME:
+   scts stack get - get stack identified by id
+
+USAGE:
+   scts stack get [options] {stack-id} 
+
+DESCRIPTION:
+   get stack identified by id
+
+OPTIONS:
+   --help, -h  show help
+
+GLOBAL OPTIONS:
+   --config string  SCTS global confiugraion file (default: /home/user/.config/scts/scts.json)
+   --output string  output format: [text json] (default: text)
+-- stderr --
+-- exit-code --
+0

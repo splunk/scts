@@ -1,0 +1,6 @@
+scts stack create --version
+-- stdout --
+-- stderr --
+flag provided but not defined: -version
+-- exit-code --
+1

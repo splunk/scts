@@ -1,0 +1,200 @@
+package scts
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"golang.org/x/tools/txtar"
+)
+
+type noUseReader struct{ t *testing.T }
+
+func (n noUseReader) Read(buf []byte) (int, error) {
+	n.t.Errorf("noUseReader.Read was called")
+	return 0, fmt.Errorf("invalid use of noUseReader")
+}
+
+type noUseTransport struct{ t *testing.T }
+
+func (n noUseTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	n.t.Errorf("noUseTransport.RoundTrip was called")
+	return nil, fmt.Errorf("invalid use of HTTP")
+}
+
+func noUseHTTPClient(t *testing.T) *http.Client {
+	return &http.Client{Transport: noUseTransport{t}}
+}
+
+func testSetConfigDir(t *testing.T, path string) {
+	prev := userConfigDir
+	t.Cleanup(func() { userConfigDir = prev })
+	userConfigDir = func() (string, error) { return path, nil }
+}
+
+var update = flag.Bool("update", false, "")
+
+// TestCaptureOutput runs all test cases stored as files in ./testdata/TestCaptureOutput.
+//
+// Such files are txtar files containing the scts commands to execute and the expected
+// stdout, stderr and exit code. When multiple scts commands are present in the testfile,
+// the test assert that all of the command executions results are the same.
+//
+// Use this test for all cases, that do not require any other additional setup like
+// network calls, file IO, mainly CLI parsing, argument validations.
+//
+// To add a new testcase, create a new file in ./testdata/TestCaptureOutput/<file>,
+// including a scts command to execute, next run this test with -update,
+// obvserve the snapshot file changing.
+//
+// Run with -update to regenerate these files.
+func TestCaptureOutput(t *testing.T) {
+	testSetConfigDir(t, "/home/user/.config")
+
+	testdir := filepath.Join("testdata", t.Name())
+	files, err := os.ReadDir(testdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, file := range files {
+		t.Run(file.Name(), func(t *testing.T) {
+			path := filepath.Join(testdir, file.Name())
+			ar, err := txtar.ParseFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var invocations [][]string
+
+			for line := range strings.Lines(string(ar.Comment)) {
+				line = strings.TrimRight(line, "\n")
+				exploded := strings.Fields(line)
+				if len(exploded) == 0 {
+					continue
+				}
+				switch exploded[0] {
+				case "scts":
+					invocations = append(invocations, exploded)
+				default:
+					t.Fatalf("invalid instruction %q", exploded[0])
+				}
+			}
+
+			if len(invocations) == 0 {
+				t.Fatal("no invocations found in testdata file")
+			}
+
+			if *update {
+				var (
+					firstStdout, firstStderr string
+					firstExitCode            = 0
+				)
+
+				for i, args := range invocations {
+					var stdout, stderr bytes.Buffer
+					gotExitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+
+					if i == 0 {
+						firstStdout = stdout.String()
+						firstStderr = stderr.String()
+						firstExitCode = gotExitCode
+					} else {
+						if gotExitCode != firstExitCode {
+							t.Errorf("%v: exit code = %v; want %v; as in %v", strings.Join(args, " "), gotExitCode, firstExitCode, strings.Join(invocations[0], " "))
+						}
+						if diff := cmp.Diff(firstStdout, stdout.String()); diff != "" {
+							t.Errorf("%v: stdout mismatch than in %v (-want +got):\n%s", strings.Join(args, " "), strings.Join(invocations[0], " "), diff)
+						}
+						if diff := cmp.Diff(firstStderr, stderr.String()); diff != "" {
+							t.Errorf("%v: stderr mismatch than in %v (-want +got):\n%s", strings.Join(args, " "), strings.Join(invocations[0], " "), diff)
+						}
+					}
+				}
+
+				newAr := &txtar.Archive{
+					Comment: ar.Comment,
+					Files: []txtar.File{
+						{Name: "stdout", Data: []byte(firstStdout)},
+						{Name: "stderr", Data: []byte(firstStderr)},
+						{Name: "exit-code", Data: []byte(fmt.Sprintf("%v", firstExitCode))},
+					},
+				}
+				if err := os.WriteFile(path, txtar.Format(newAr), 0o644); err != nil {
+					t.Fatal(err)
+				}
+
+				return
+			}
+
+			for _, args := range invocations {
+				var stdout, stderr bytes.Buffer
+				gotExitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+
+				txtarFile := func(name string) string {
+					for _, f := range ar.Files {
+						if f.Name == name {
+							return string(f.Data)
+						}
+					}
+					return ""
+				}
+
+				wantStdout := txtarFile("stdout")
+				wantStderr := txtarFile("stderr")
+				wantExitCode := txtarFile("exit-code")
+
+				if fmt.Sprintf("%v\n", gotExitCode) != wantExitCode {
+					t.Errorf("%v: exit code = %v; want %v", strings.Join(args, " "), gotExitCode, wantExitCode)
+				}
+				if diff := cmp.Diff(wantStdout, stdout.String()); diff != "" {
+					t.Errorf("%v: stdout mismatch (-want +got):\n%s", strings.Join(args, " "), diff)
+				}
+				if diff := cmp.Diff(wantStderr, stderr.String()); diff != "" {
+					t.Errorf("%v: stderr mismatch (-want +got):\n%s", strings.Join(args, " "), diff)
+				}
+			}
+		})
+	}
+}
+
+func TestMissingArgs(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "", []string{}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if stdout.String() != "" {
+		t.Errorf(`stdout.String() = %q; want = ""`, stdout.String())
+	}
+	wantStdErr := "missing args\n"
+	if stderr.String() != wantStdErr {
+		t.Errorf("stdout.String() = %q; want = %q", stderr.String(), wantStdErr)
+	}
+}
+
+func TestLocalizingDefaultConfigPathError(t *testing.T) {
+	prev := userConfigDir
+	t.Cleanup(func() { userConfigDir = prev })
+	userConfigDir = func() (string, error) { return "", errors.New("error looking up user config dir") }
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "", []string{"scts"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if stdout.String() != "" {
+		t.Errorf(`stdout.String() = %q; want = ""`, stdout.String())
+	}
+	wantStdErr := "failed localizing default config path: determining user configuration dir: error looking up user config dir\n"
+	if stderr.String() != wantStdErr {
+		t.Errorf("stdout.String() = %q; want = %q", stderr.String(), wantStdErr)
+	}
+}
