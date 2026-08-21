@@ -1,0 +1,33 @@
+name: Bug report
+description: Report bug to the SCTS CLI
+
+body:
+  - type: input
+    id: scts-version
+    attributes:
+      label: SCTS version
+      description: |
+        What version of SCTS CLI are you using (`scts --version`)?
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-did-you-do
+    attributes:
+      label: "What did you do?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual-behavior
+    attributes:
+      label: "What did you see happen?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: "What did you expect to see?"
+    validations:
+      required: true
