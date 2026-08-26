@@ -1,0 +1,22 @@
+scts stack delete foo --help
+-- stdout --
+NAME:
+   scts stack delete - delete stack
+
+USAGE:
+   scts stack delete [arguments...]
+
+DESCRIPTION:
+   delete stack
+
+OPTIONS:
+   --wait      block until the stack is fully deleted
+   --yes       do not ask for confirmation
+   --help, -h  show help
+
+GLOBAL OPTIONS:
+   --config string  SCTS global confiugraion file (default: /home/user/.config/scts/scts.json)
+   --output string  output format: [text json] (default: text)
+-- stderr --
+-- exit-code --
+0

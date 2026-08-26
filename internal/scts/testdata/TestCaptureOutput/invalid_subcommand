@@ -1,0 +1,6 @@
+scts foobar
+-- stdout --
+-- stderr --
+unknown global subcommand: foobar
+-- exit-code --
+1

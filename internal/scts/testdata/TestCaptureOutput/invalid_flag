@@ -1,0 +1,11 @@
+scts --foobar
+scts stack --foobar
+scts login --foobar
+scts --foobar stack
+scts --foobar login
+scts stack --foobar create
+-- stdout --
+-- stderr --
+flag provided but not defined: -foobar
+-- exit-code --
+1

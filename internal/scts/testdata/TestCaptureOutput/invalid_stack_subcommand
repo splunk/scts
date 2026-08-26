@@ -1,0 +1,6 @@
+scts stack foobar
+-- stdout --
+-- stderr --
+unknown stack subcommand: foobar
+-- exit-code --
+1

@@ -1,0 +1,6 @@
+scts --version
+-- stdout --
+version: test-version
+-- stderr --
+-- exit-code --
+0

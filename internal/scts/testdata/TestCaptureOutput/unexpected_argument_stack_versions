@@ -1,0 +1,6 @@
+scts stack versions foobar
+-- stdout --
+-- stderr --
+unexpected argument: foobar
+-- exit-code --
+1

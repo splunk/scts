@@ -1,0 +1,6 @@
+scts stack get
+-- stdout --
+-- stderr --
+missing stack-id argument
+-- exit-code --
+1
