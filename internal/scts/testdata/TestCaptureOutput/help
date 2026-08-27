@@ -17,6 +17,7 @@ DESCRIPTION:
 COMMANDS:
    stack    stack management
    login    login
+   config   configuration file management
    help, h  Shows a list of commands or help for one command
 
 GLOBAL OPTIONS:
@@ -24,7 +25,7 @@ GLOBAL OPTIONS:
    --config string  SCTS global configuration file (default: /home/user/.config/scts/scts.json) [$SCTS_CONFIG]
    --output string  output format: [text json] (default: text) [$SCTS_OUTPUT]
    --timeout int    request timeout in seconds; 0 means no timeout; falls back to the config file value, then to no timeout (default: 0) [$SCTS_TIMEOUT]
-   --debug          print the effective configuration and which source each value came from
+   --debug          run CLI in debug mode
    --help, -h       show help
 -- stderr --
 -- exit-code --

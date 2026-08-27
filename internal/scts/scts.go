@@ -3,10 +3,13 @@ package scts
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"github.com/urfave/cli/v3"
 )
@@ -52,6 +55,7 @@ func Run(
 		version bool
 		timeout int
 		debug   bool
+		force   bool
 
 		wait          bool
 		splunkVersion splunkVersion
@@ -124,7 +128,7 @@ func Run(
 			},
 			&cli.BoolFlag{
 				Name:        "debug",
-				Usage:       "print the effective configuration and which source each value came from",
+				Usage:       "run CLI in debug mode",
 				Destination: &flags.debug,
 			},
 		},
@@ -148,6 +152,13 @@ func Run(
 			return err
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
+			if c.Args().First() == "config" {
+				// The `config` subcommand manages the configuration file itself
+				// (e.g. creating a missing one), so it must not be blocked by
+				// config-loading errors.
+				return ctx, nil
+			}
+
 			fileCfg, err := loadFileConfig(sctsCLI.configPath, c.IsSet("config"))
 			if err != nil {
 				return ctx, err
@@ -355,6 +366,45 @@ func Run(
 					return err
 				},
 			},
+			{
+				Name:        "config",
+				Description: "configuration file management",
+				Usage:       "configuration file management",
+				Action: func(ctx context.Context, c *cli.Command) error {
+					if c.Args().Len() != 0 {
+						return fmt.Errorf("unknown config subcommand: %v", c.Args().First())
+					}
+
+					// No explicit config subcommand provided, show help menu.
+					return cli.ShowSubcommandHelp(c)
+				},
+				OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
+					return err
+				},
+				Commands: []*cli.Command{
+					{
+						Name:        "init",
+						Description: "create an empty configuration file at the config path",
+						Usage:       "create an empty configuration file at the config path",
+						Flags: []cli.Flag{
+							&cli.BoolFlag{
+								Name:        "force",
+								Usage:       "overwrite the configuration file if it already exists",
+								Destination: &flags.force,
+							},
+						},
+						Action: func(ctx context.Context, c *cli.Command) error {
+							if c.Args().Len() != 0 {
+								return fmt.Errorf("unexpected argument: %v", c.Args().First())
+							}
+							return sctsCLI.initConfig(flags.force)
+						},
+						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
+							return err
+						},
+					},
+				},
+			},
 		},
 	}
 
@@ -374,6 +424,38 @@ type sctsCLI struct {
 	apiURL       string
 	stdin        io.Reader
 	stdout       io.Writer
+}
+
+// initConfig creates an empty configuration file at s.configPath, creating
+// any missing parent directories. It fails if a file already exists there
+// unless force is set.
+func (s *sctsCLI) initConfig(force bool) error {
+	if !force {
+		if _, err := os.Stat(s.configPath); err == nil {
+			return fmt.Errorf("config file already exists: %s (use --force to overwrite)", s.configPath)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("checking config file %s: %w", s.configPath, err)
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Dir(s.configPath), 0o755); err != nil {
+		return fmt.Errorf("creating config directory for %s: %w", s.configPath, err)
+	}
+
+	data, err := json.MarshalIndent(fileConfig{}, "", "  ")
+	if err != nil {
+		return fmt.Errorf("generating config file contents: %w", err)
+	}
+	data = append(data, '\n')
+
+	if err := os.WriteFile(s.configPath, data, 0o600); err != nil {
+		return fmt.Errorf("writing config file %s: %w", s.configPath, err)
+	}
+
+	if _, err := fmt.Fprintf(s.stdout, "created config file at %s\n", s.configPath); err != nil {
+		return fmt.Errorf("writing to stdout: %w", err)
+	}
+	return nil
 }
 
 // requireToken returns an error if no access token has been resolved from

@@ -1,0 +1,6 @@
+scts config init arg
+-- stdout --
+-- stderr --
+unexpected argument: arg
+-- exit-code --
+1

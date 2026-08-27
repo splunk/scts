@@ -385,6 +385,87 @@ func TestDebugRespectsNoColor(t *testing.T) {
 	}
 }
 
+func TestConfigInitCreatesFileAtDefaultPath(t *testing.T) {
+	root := t.TempDir()
+	testSetConfigDir(t, root)
+
+	wantPath, err := userConfigFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "config", "init"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), wantPath) {
+		t.Errorf("stdout.String() = %q; want to contain %q", stdout.String(), wantPath)
+	}
+
+	cfg, err := loadFileConfig(wantPath, true)
+	if err != nil {
+		t.Fatalf("loadFileConfig() on created file: %v", err)
+	}
+	if cfg != (fileConfig{}) {
+		t.Errorf("loadFileConfig() on created file = %+v; want zero value", cfg)
+	}
+
+	data, err := os.ReadFile(wantPath)
+	if err != nil {
+		t.Fatalf("reading created config file: %v", err)
+	}
+	for _, field := range []string{"auth", "token", "timeout"} {
+		if !strings.Contains(string(data), field) {
+			t.Errorf("created config file = %q; want it to list field %q", data, field)
+		}
+	}
+}
+
+func TestConfigInitFailsIfFileAlreadyExists(t *testing.T) {
+	writeConfigFile(t, `{"auth":{"token":"existing-token"}}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "config", "init"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "already exists") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "already exists")
+	}
+}
+
+func TestConfigInitForceOverwritesExistingFile(t *testing.T) {
+	path := writeConfigFile(t, `{"auth":{"token":"existing-token"}}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "config", "init", "--force"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading overwritten config file: %v", err)
+	}
+	if strings.Contains(string(data), "existing-token") {
+		t.Errorf("config file was not overwritten: %q", data)
+	}
+}
+
+func TestConfigInitWithExplicitMissingConfigPathSucceeds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested", "scts.json")
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--config", path, "config", "init"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("expected config file to be created at %s: %v", path, err)
+	}
+}
+
 func TestLocalizingDefaultConfigPathError(t *testing.T) {
 	prev := userConfigDir
 	t.Cleanup(func() { userConfigDir = prev })

@@ -1,0 +1,6 @@
+scts config foobar
+-- stdout --
+-- stderr --
+unknown config subcommand: foobar
+-- exit-code --
+1
