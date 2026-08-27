@@ -195,11 +195,14 @@ func Run(
 						value:  redactedPresence(sctsCLI.token),
 						source: classifySource(false, tokenSet, fileCfg.Auth.Token != ""),
 					},
-					{
+				}
+
+				if apiURLSet {
+					entries = append(entries, debugEntry{
 						name:   "api-url",
 						value:  redactedPresence(sctsCLI.apiURL),
-						source: classifySource(false, apiURLSet, false),
-					},
+						source: sourceEnv,
+					})
 				}
 
 				noColor := os.Getenv("NO_COLOR") != ""
