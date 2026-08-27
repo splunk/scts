@@ -115,16 +115,14 @@ func Run(
 				},
 			},
 			&cli.IntFlag{
-				Name:        "timeout",
-				Usage:       "request timeout in seconds; 0 means no timeout; falls back to the config file value, then to no timeout",
+				Name: "timeout",
+				Usage: fmt.Sprintf(
+					"request timeout in seconds, 0-%d; 0 means no timeout; falls back to the config file value, then to no timeout",
+					maxTimeoutSeconds,
+				),
 				Sources:     cli.EnvVars("SCTS_TIMEOUT"),
 				Destination: &flags.timeout,
-				Validator: func(i int) error {
-					if i < 0 {
-						return fmt.Errorf("invalid timeout: %d: must be >= 0", i)
-					}
-					return nil
-				},
+				Validator:   validateTimeout,
 			},
 			&cli.BoolFlag{
 				Name:        "debug",
@@ -159,7 +157,7 @@ func Run(
 				return ctx, nil
 			}
 
-			fileCfg, err := loadFileConfig(sctsCLI.configPath, c.IsSet("config"))
+			fileCfg, err := loadFileConfig(sctsCLI.configPath, c.IsSet("config"), stderr)
 			if err != nil {
 				return ctx, err
 			}

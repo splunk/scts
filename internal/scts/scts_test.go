@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -323,6 +324,48 @@ func TestNegativeTimeoutInConfigFileFailsRun(t *testing.T) {
 	}
 }
 
+func TestTimeoutAboveMaxFlagFailsRun(t *testing.T) {
+	writeConfigFile(t, `{}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--timeout", "3601", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "invalid timeout") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout")
+	}
+}
+
+func TestTimeoutAboveMaxInConfigFileFailsRun(t *testing.T) {
+	writeConfigFile(t, `{"timeout":3601}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "invalid timeout in config file") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout in config file")
+	}
+}
+
+func TestConfigFileLoosePermissionsWarnsButStillLoads(t *testing.T) {
+	path := writeConfigFile(t, `{"auth":{"token":"a-token"}}`)
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "readable or writable by others") {
+		t.Errorf("stderr.String() = %q; want a loose-permissions warning", stderr.String())
+	}
+}
+
 func TestTokenValueNeverPrinted(t *testing.T) {
 	const secret = "super-secret-token-value"
 	writeConfigFile(t, fmt.Sprintf(`{"auth":{"token":%q}}`, secret))
@@ -385,6 +428,36 @@ func TestDebugRespectsNoColor(t *testing.T) {
 	}
 }
 
+func TestDebugOmitsAPIURLWhenUnset(t *testing.T) {
+	writeConfigFile(t, `{}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--debug", "login"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+	if strings.Contains(stderr.String(), "api-url") {
+		t.Errorf("stderr.String() = %q; want no api-url entry when SCTS_API_URL is unset", stderr.String())
+	}
+}
+
+func TestDebugShowsAPIURLWhenSet(t *testing.T) {
+	writeConfigFile(t, `{}`)
+	t.Setenv("SCTS_API_URL", "https://internal.example.com")
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--debug", "login"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "api-url") {
+		t.Errorf("stderr.String() = %q; want an api-url entry when SCTS_API_URL is set", stderr.String())
+	}
+	if strings.Contains(stderr.String(), "internal.example.com") {
+		t.Errorf("stderr.String() = %q; want api-url value redacted, not the actual URL", stderr.String())
+	}
+}
+
 func TestConfigInitCreatesFileAtDefaultPath(t *testing.T) {
 	root := t.TempDir()
 	testSetConfigDir(t, root)
@@ -403,7 +476,7 @@ func TestConfigInitCreatesFileAtDefaultPath(t *testing.T) {
 		t.Errorf("stdout.String() = %q; want to contain %q", stdout.String(), wantPath)
 	}
 
-	cfg, err := loadFileConfig(wantPath, true)
+	cfg, err := loadFileConfig(wantPath, true, io.Discard)
 	if err != nil {
 		t.Fatalf("loadFileConfig() on created file: %v", err)
 	}
