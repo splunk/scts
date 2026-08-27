@@ -246,6 +246,44 @@ func TestTokenFromConfigFile(t *testing.T) {
 	}
 }
 
+func TestMissingConfigFileAtDefaultPathIsNotAnError(t *testing.T) {
+	testSetConfigDir(t, filepath.Join(t.TempDir(), "does-not-exist"))
+	t.Setenv("SCTS_TOKEN", "some-token")
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+}
+
+func TestMissingConfigFileAtExplicitFlagPathFailsRun(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "does-not-exist.json")
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--config", path, "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "config file not found") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "config file not found")
+	}
+}
+
+func TestMissingConfigFileAtExplicitEnvPathFailsRun(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "does-not-exist.json")
+	t.Setenv("SCTS_CONFIG", path)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "config file not found") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "config file not found")
+	}
+}
+
 func TestMalformedConfigFileFailsRun(t *testing.T) {
 	writeConfigFile(t, `{not valid json`)
 

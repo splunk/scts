@@ -6,13 +6,22 @@ import (
 	"testing"
 )
 
-func TestLoadFileConfigMissingFile(t *testing.T) {
-	cfg, err := loadFileConfig(filepath.Join(t.TempDir(), "does-not-exist.json"))
+func TestLoadFileConfigMissingFileDefaultPath(t *testing.T) {
+	cfg, err := loadFileConfig(filepath.Join(t.TempDir(), "does-not-exist.json"), false)
 	if err != nil {
 		t.Fatalf("loadFileConfig() error = %v; want nil", err)
 	}
 	if cfg != (fileConfig{}) {
 		t.Errorf("loadFileConfig() = %+v; want zero value", cfg)
+	}
+}
+
+func TestLoadFileConfigMissingFileExplicitPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "does-not-exist.json")
+
+	_, err := loadFileConfig(path, true)
+	if err == nil {
+		t.Fatal("loadFileConfig() error = nil; want error")
 	}
 }
 
@@ -22,7 +31,7 @@ func TestLoadFileConfigInvalidJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := loadFileConfig(path)
+	_, err := loadFileConfig(path, false)
 	if err == nil {
 		t.Fatal("loadFileConfig() error = nil; want error")
 	}
@@ -34,7 +43,7 @@ func TestLoadFileConfigNegativeTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := loadFileConfig(path)
+	_, err := loadFileConfig(path, false)
 	if err == nil {
 		t.Fatal("loadFileConfig() error = nil; want error")
 	}
@@ -46,7 +55,7 @@ func TestLoadFileConfigValid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := loadFileConfig(path)
+	cfg, err := loadFileConfig(path, false)
 	if err != nil {
 		t.Fatalf("loadFileConfig() error = %v; want nil", err)
 	}

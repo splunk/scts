@@ -85,18 +85,11 @@ func flagProvided(args []string, name string) bool {
 	return false
 }
 
-// redactedToken never returns the token value itself, or even its length —
-// only a fixed-length mask so no information about the secret leaks.
-func redactedToken(token string) string {
-	if token == "" {
-		return "<unset>"
-	}
-	return "**********"
-}
-
-func placeholderIfEmpty(value string) string {
+// redactedPresence never returns the value itself, only whether it is set,
+// so no information about it leaks into --debug output.
+func redactedPresence(value string) string {
 	if value == "" {
 		return "<unset>"
 	}
-	return value
+	return "<set>"
 }

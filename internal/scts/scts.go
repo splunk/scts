@@ -148,7 +148,7 @@ func Run(
 			return err
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
-			fileCfg, err := loadFileConfig(sctsCLI.configPath)
+			fileCfg, err := loadFileConfig(sctsCLI.configPath, c.IsSet("config"))
 			if err != nil {
 				return ctx, err
 			}
@@ -181,12 +181,12 @@ func Run(
 					},
 					{
 						name:   "token",
-						value:  redactedToken(sctsCLI.token),
+						value:  redactedPresence(sctsCLI.token),
 						source: classifySource(false, tokenSet, fileCfg.Auth.Token != ""),
 					},
 					{
 						name:   "api-url",
-						value:  placeholderIfEmpty(sctsCLI.apiURL),
+						value:  redactedPresence(sctsCLI.apiURL),
 						source: classifySource(false, apiURLSet, false),
 					},
 				}

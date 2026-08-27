@@ -31,9 +31,18 @@ type fileAuthConfig struct {
 	Token string `json:"token"`
 }
 
-func loadFileConfig(path string) (fileConfig, error) {
+// loadFileConfig reads and validates the configuration file at path. explicit
+// indicates the path was set via --config or SCTS_CONFIG rather than the
+// default location; in that case a missing file is an error, since it most
+// likely points at a typo'd path. Otherwise a missing file is not an error
+// and yields the zero value fileConfig, since no config file has to exist
+// at the default location.
+func loadFileConfig(path string, explicit bool) (fileConfig, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		if explicit {
+			return fileConfig{}, fmt.Errorf("config file not found: %s", path)
+		}
 		return fileConfig{}, nil
 	}
 	if err != nil {

@@ -51,15 +51,15 @@ func TestFlagProvided(t *testing.T) {
 	}
 }
 
-func TestRedactedToken(t *testing.T) {
-	if got := redactedToken(""); got != "<unset>" {
-		t.Errorf("redactedToken(\"\") = %q; want <unset>", got)
+func TestRedactedPresence(t *testing.T) {
+	if got := redactedPresence(""); got != "<unset>" {
+		t.Errorf("redactedPresence(\"\") = %q; want <unset>", got)
 	}
-	if got := redactedToken("super-secret"); got != "<set>" {
-		t.Errorf("redactedToken(secret) = %q; want <set>", got)
+	if got := redactedPresence("super-secret"); got != "<set>" {
+		t.Errorf("redactedPresence(secret) = %q; want <set>", got)
 	}
-	if got := redactedToken("a"); got != redactedToken("a-much-longer-secret-value") {
-		t.Errorf("redactedToken() mask length varies with token length; want fixed-length mask regardless of input")
+	if got := redactedPresence("a"); got != redactedPresence("a-much-longer-secret-value") {
+		t.Errorf("redactedPresence() output varies with input length; want a fixed placeholder regardless of input")
 	}
 }
 
@@ -84,7 +84,7 @@ func TestFormatDebugConfigColorIncludesEscapeCodes(t *testing.T) {
 
 func TestFormatDebugConfigNeverContainsTokenValue(t *testing.T) {
 	const secret = "super-secret-token-value"
-	entries := []debugEntry{{name: "token", value: redactedToken(secret), source: sourceEnv}}
+	entries := []debugEntry{{name: "token", value: redactedPresence(secret), source: sourceEnv}}
 	out := formatDebugConfig(entries, true)
 	if strings.Contains(out, secret) {
 		t.Errorf("formatDebugConfig() leaked token value: %q", out)
