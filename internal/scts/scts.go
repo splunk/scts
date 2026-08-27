@@ -3,13 +3,10 @@ package scts
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/urfave/cli/v3"
 )
@@ -168,43 +165,7 @@ func Run(
 			sctsCLI.token = resolveToken(tokenSet, token, fileCfg.Auth.Token)
 
 			if flags.debug {
-				_, configEnvSet := os.LookupEnv("SCTS_CONFIG")
-				_, outputEnvSet := os.LookupEnv("SCTS_OUTPUT")
-				_, timeoutEnvSet := os.LookupEnv("SCTS_TIMEOUT")
-
-				entries := []debugEntry{
-					{
-						name:   "config",
-						value:  sctsCLI.configPath,
-						source: classifySource(flagProvided(args, "config"), configEnvSet, false),
-					},
-					{
-						name:   "output",
-						value:  string(sctsCLI.outputFormat),
-						source: classifySource(flagProvided(args, "output"), outputEnvSet, false),
-					},
-					{
-						name:   "timeout",
-						value:  fmt.Sprintf("%d", sctsCLI.timeout),
-						source: classifySource(flagProvided(args, "timeout"), timeoutEnvSet, fileCfg.Timeout != nil),
-					},
-					{
-						name:   "token",
-						value:  redactedPresence(sctsCLI.token),
-						source: classifySource(false, tokenSet, fileCfg.Auth.Token != ""),
-					},
-				}
-
-				if apiURLSet {
-					entries = append(entries, debugEntry{
-						name:   "api-url",
-						value:  redactedPresence(sctsCLI.apiURL),
-						source: sourceEnv,
-					})
-				}
-
-				noColor := os.Getenv("NO_COLOR") != ""
-				_, _ = fmt.Fprint(stderr, formatDebugConfig(entries, noColor))
+				printDebugConfig(stderr, &sctsCLI, args, fileCfg, tokenSet, apiURLSet)
 			}
 
 			return ctx, nil
@@ -367,45 +328,7 @@ func Run(
 					return err
 				},
 			},
-			{
-				Name:        "config",
-				Description: "configuration file management",
-				Usage:       "configuration file management",
-				Action: func(ctx context.Context, c *cli.Command) error {
-					if c.Args().Len() != 0 {
-						return fmt.Errorf("unknown config subcommand: %v", c.Args().First())
-					}
-
-					// No explicit config subcommand provided, show help menu.
-					return cli.ShowSubcommandHelp(c)
-				},
-				OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
-					return err
-				},
-				Commands: []*cli.Command{
-					{
-						Name:        "init",
-						Description: "create an empty configuration file at the config path",
-						Usage:       "create an empty configuration file at the config path",
-						Flags: []cli.Flag{
-							&cli.BoolFlag{
-								Name:        "force",
-								Usage:       "overwrite the configuration file if it already exists",
-								Destination: &flags.force,
-							},
-						},
-						Action: func(ctx context.Context, c *cli.Command) error {
-							if c.Args().Len() != 0 {
-								return fmt.Errorf("unexpected argument: %v", c.Args().First())
-							}
-							return sctsCLI.initConfig(flags.force)
-						},
-						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
-							return err
-						},
-					},
-				},
-			},
+			newConfigCommand(&sctsCLI, &flags.force),
 		},
 	}
 
@@ -425,48 +348,6 @@ type sctsCLI struct {
 	apiURL       string
 	stdin        io.Reader
 	stdout       io.Writer
-}
-
-// initConfig creates an empty configuration file at s.configPath, creating
-// any missing parent directories. It fails if a file already exists there
-// unless force is set.
-func (s *sctsCLI) initConfig(force bool) error {
-	if !force {
-		if _, err := os.Stat(s.configPath); err == nil {
-			return fmt.Errorf("config file already exists: %s (use --force to overwrite)", s.configPath)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("checking config file %s: %w", s.configPath, err)
-		}
-	}
-
-	if err := os.MkdirAll(filepath.Dir(s.configPath), 0o755); err != nil {
-		return fmt.Errorf("creating config directory for %s: %w", s.configPath, err)
-	}
-
-	data, err := json.MarshalIndent(fileConfig{}, "", "  ")
-	if err != nil {
-		return fmt.Errorf("generating config file contents: %w", err)
-	}
-	data = append(data, '\n')
-
-	if err := os.WriteFile(s.configPath, data, 0o600); err != nil {
-		return fmt.Errorf("writing config file %s: %w", s.configPath, err)
-	}
-
-	if _, err := fmt.Fprintf(s.stdout, "created config file at %s\n", s.configPath); err != nil {
-		return fmt.Errorf("writing to stdout: %w", err)
-	}
-	return nil
-}
-
-// requireToken returns an error if no access token has been resolved from
-// SCTS_TOKEN or the config file's auth.token. The error message never
-// includes the token value.
-func (s *sctsCLI) requireToken() error {
-	if s.token == "" {
-		return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
-	}
-	return nil
 }
 
 func (s *sctsCLI) getVersions() error {

@@ -2,6 +2,8 @@ package scts
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 )
 
@@ -92,4 +94,50 @@ func redactedPresence(value string) string {
 		return "<unset>"
 	}
 	return "<set>"
+}
+
+// printDebugConfig writes a human-readable summary of s's effective
+// configuration and where each value came from to out. args is the raw
+// command-line invocation, used to detect flags set explicitly on the
+// command line; fileCfg is the configuration loaded from the config file;
+// tokenEnvSet and apiURLSet report whether SCTS_TOKEN and SCTS_API_URL are
+// set in the environment.
+func printDebugConfig(out io.Writer, s *sctsCLI, args []string, fileCfg fileConfig, tokenEnvSet, apiURLSet bool) {
+	_, configEnvSet := os.LookupEnv("SCTS_CONFIG")
+	_, outputEnvSet := os.LookupEnv("SCTS_OUTPUT")
+	_, timeoutEnvSet := os.LookupEnv("SCTS_TIMEOUT")
+
+	entries := []debugEntry{
+		{
+			name:   "config",
+			value:  s.configPath,
+			source: classifySource(flagProvided(args, "config"), configEnvSet, false),
+		},
+		{
+			name:   "output",
+			value:  string(s.outputFormat),
+			source: classifySource(flagProvided(args, "output"), outputEnvSet, false),
+		},
+		{
+			name:   "timeout",
+			value:  fmt.Sprintf("%d", s.timeout),
+			source: classifySource(flagProvided(args, "timeout"), timeoutEnvSet, fileCfg.Timeout != nil),
+		},
+		{
+			name:   "token",
+			value:  redactedPresence(s.token),
+			source: classifySource(false, tokenEnvSet, fileCfg.Auth.Token != ""),
+		},
+	}
+
+	if apiURLSet {
+		entries = append(entries, debugEntry{
+			name:   "api-url",
+			value:  redactedPresence(s.apiURL),
+			source: sourceEnv,
+		})
+	}
+
+	noColor := os.Getenv("NO_COLOR") != ""
+	fmt.Fprint(out, formatDebugConfig(entries, noColor))
 }
