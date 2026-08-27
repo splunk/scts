@@ -84,7 +84,7 @@ func Run(
 			},
 			&cli.StringFlag{
 				Name:        "config",
-				Usage:       "SCTS global confiugraion file",
+				Usage:       "SCTS global configuration file",
 				DefaultText: sctsCLI.configPath,
 				Value:       sctsCLI.configPath,
 				Destination: &sctsCLI.configPath,
