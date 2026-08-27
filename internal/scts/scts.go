@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 
 	"github.com/urfave/cli/v3"
 )
@@ -49,6 +50,7 @@ func Run(
 
 	var flags = struct {
 		version bool
+		timeout int
 
 		wait          bool
 		splunkVersion splunkVersion
@@ -64,6 +66,7 @@ func Run(
 	sctsCLI := sctsCLI{
 		configPath:   defaultConfigFile,
 		outputFormat: outputFormatText,
+		apiURL:       os.Getenv("SCTS_API_URL"),
 		stdin:        stdin,
 		stdout:       stdout,
 	}
@@ -85,6 +88,7 @@ func Run(
 			&cli.StringFlag{
 				Name:        "config",
 				Usage:       "SCTS global configuration file",
+				Sources:     cli.EnvVars("SCTS_CONFIG"),
 				DefaultText: sctsCLI.configPath,
 				Value:       sctsCLI.configPath,
 				Destination: &sctsCLI.configPath,
@@ -92,12 +96,25 @@ func Run(
 			&cli.StringFlag{
 				Name:        "output",
 				Usage:       fmt.Sprintf("output format: %v", outputFormats),
+				Sources:     cli.EnvVars("SCTS_OUTPUT"),
 				DefaultText: string(sctsCLI.outputFormat),
 				Value:       string(sctsCLI.outputFormat),
-				Destination: (*string)(&sctsCLI.configPath),
+				Destination: (*string)(&sctsCLI.outputFormat),
 				Validator: func(s string) error {
 					if !outputFormat(s).IsValid() {
 						return fmt.Errorf("invalid output mode: %q", s)
+					}
+					return nil
+				},
+			},
+			&cli.IntFlag{
+				Name:        "timeout",
+				Usage:       "request timeout in seconds; 0 means no timeout; falls back to the config file value, then to no timeout",
+				Sources:     cli.EnvVars("SCTS_TIMEOUT"),
+				Destination: &flags.timeout,
+				Validator: func(i int) error {
+					if i < 0 {
+						return fmt.Errorf("invalid timeout: %d: must be >= 0", i)
 					}
 					return nil
 				},
@@ -121,6 +138,19 @@ func Run(
 		},
 		OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 			return err
+		},
+		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
+			fileCfg, err := loadFileConfig(sctsCLI.configPath)
+			if err != nil {
+				return ctx, err
+			}
+
+			sctsCLI.timeout = resolveTimeout(c.IsSet("timeout"), flags.timeout, fileCfg.Timeout)
+
+			token, tokenSet := os.LookupEnv("SCTS_TOKEN")
+			sctsCLI.token = resolveToken(tokenSet, token, fileCfg.Auth.Token)
+
+			return ctx, nil
 		},
 		Commands: []*cli.Command{
 			{
@@ -294,28 +324,56 @@ func Run(
 type sctsCLI struct {
 	configPath   string
 	outputFormat outputFormat
+	timeout      int
+	token        string
+	apiURL       string
 	stdin        io.Reader
 	stdout       io.Writer
 }
 
+// requireToken returns an error if no access token has been resolved from
+// SCTS_TOKEN or the config file's auth.token. The error message never
+// includes the token value.
+func (s *sctsCLI) requireToken() error {
+	if s.token == "" {
+		return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
+	}
+	return nil
+}
+
 func (s *sctsCLI) getVersions() error {
+	if err := s.requireToken(); err != nil {
+		return err
+	}
 	return nil // TODO: implement
 }
 
 func (s *sctsCLI) createStack(wait bool, version splunkVersion) error {
+	if err := s.requireToken(); err != nil {
+		return err
+	}
 	return nil // TODO: implement
 }
 
 // TODO: how output mode should behave here? Should we disallow --yes when output format != text, or make --yes implicit?
 func (s *sctsCLI) deleteStack(id string, wait, confirm bool) error {
+	if err := s.requireToken(); err != nil {
+		return err
+	}
 	return nil // TODO: implement
 }
 
 func (s *sctsCLI) listStacks() error {
+	if err := s.requireToken(); err != nil {
+		return err
+	}
 	return nil // TODO: implement
 }
 
 func (s *sctsCLI) getStack(id string) error {
+	if err := s.requireToken(); err != nil {
+		return err
+	}
 	return nil // TODO: implement
 }
 

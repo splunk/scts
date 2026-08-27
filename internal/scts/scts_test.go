@@ -180,6 +180,127 @@ func TestMissingArgs(t *testing.T) {
 	}
 }
 
+// writeConfigFile writes contents to <configDir>/scts/scts.json, where configDir
+// backs userConfigDir for the duration of the test, and returns the config file path.
+func writeConfigFile(t *testing.T, contents string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	testSetConfigDir(t, root)
+
+	path, err := userConfigFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+func TestMissingTokenFailsAuthenticatedCommand(t *testing.T) {
+	writeConfigFile(t, `{}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "no access token configured") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "no access token configured")
+	}
+}
+
+func TestLoginDoesNotRequireToken(t *testing.T) {
+	writeConfigFile(t, `{}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "login"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+}
+
+func TestTokenEnvOverridesConfigFile(t *testing.T) {
+	writeConfigFile(t, `{"auth":{"token":"file-token"}}`)
+	t.Setenv("SCTS_TOKEN", "env-token")
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+}
+
+func TestTokenFromConfigFile(t *testing.T) {
+	writeConfigFile(t, `{"auth":{"token":"file-token"}}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+}
+
+func TestMalformedConfigFileFailsRun(t *testing.T) {
+	writeConfigFile(t, `{not valid json`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "parsing config file") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "parsing config file")
+	}
+}
+
+func TestNegativeTimeoutFlagFailsRun(t *testing.T) {
+	writeConfigFile(t, `{}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--timeout", "-1", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "invalid timeout") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout")
+	}
+}
+
+func TestNegativeTimeoutInConfigFileFailsRun(t *testing.T) {
+	writeConfigFile(t, `{"timeout":-5}`)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if !strings.Contains(stderr.String(), "invalid timeout in config file") {
+		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout in config file")
+	}
+}
+
+func TestTokenValueNeverPrinted(t *testing.T) {
+	const secret = "super-secret-token-value"
+	writeConfigFile(t, fmt.Sprintf(`{"auth":{"token":%q}}`, secret))
+
+	// Trigger an unrelated failure (invalid output format) after config/auth loading,
+	// to ensure the token never leaks into any output path.
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--output", "foobar", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 1 {
+		t.Errorf("Run() = %v; want = 1", code)
+	}
+	if strings.Contains(stdout.String(), secret) || strings.Contains(stderr.String(), secret) {
+		t.Errorf("output leaked token value: stdout = %q, stderr = %q", stdout.String(), stderr.String())
+	}
+}
+
 func TestLocalizingDefaultConfigPathError(t *testing.T) {
 	prev := userConfigDir
 	t.Cleanup(func() { userConfigDir = prev })
