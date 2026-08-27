@@ -51,6 +51,7 @@ func Run(
 	var flags = struct {
 		version bool
 		timeout int
+		debug   bool
 
 		wait          bool
 		splunkVersion splunkVersion
@@ -63,10 +64,12 @@ func Run(
 		id string
 	}{}
 
+	apiURL, apiURLSet := os.LookupEnv("SCTS_API_URL")
+
 	sctsCLI := sctsCLI{
 		configPath:   defaultConfigFile,
 		outputFormat: outputFormatText,
-		apiURL:       os.Getenv("SCTS_API_URL"),
+		apiURL:       apiURL,
 		stdin:        stdin,
 		stdout:       stdout,
 	}
@@ -119,6 +122,11 @@ func Run(
 					return nil
 				},
 			},
+			&cli.BoolFlag{
+				Name:        "debug",
+				Usage:       "print the effective configuration and which source each value came from",
+				Destination: &flags.debug,
+			},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() != 0 {
@@ -149,6 +157,43 @@ func Run(
 
 			token, tokenSet := os.LookupEnv("SCTS_TOKEN")
 			sctsCLI.token = resolveToken(tokenSet, token, fileCfg.Auth.Token)
+
+			if flags.debug {
+				_, configEnvSet := os.LookupEnv("SCTS_CONFIG")
+				_, outputEnvSet := os.LookupEnv("SCTS_OUTPUT")
+				_, timeoutEnvSet := os.LookupEnv("SCTS_TIMEOUT")
+
+				entries := []debugEntry{
+					{
+						name:   "config",
+						value:  sctsCLI.configPath,
+						source: classifySource(flagProvided(args, "config"), configEnvSet, false),
+					},
+					{
+						name:   "output",
+						value:  string(sctsCLI.outputFormat),
+						source: classifySource(flagProvided(args, "output"), outputEnvSet, false),
+					},
+					{
+						name:   "timeout",
+						value:  fmt.Sprintf("%d", sctsCLI.timeout),
+						source: classifySource(flagProvided(args, "timeout"), timeoutEnvSet, fileCfg.Timeout != nil),
+					},
+					{
+						name:   "token",
+						value:  redactedToken(sctsCLI.token),
+						source: classifySource(false, tokenSet, fileCfg.Auth.Token != ""),
+					},
+					{
+						name:   "api-url",
+						value:  placeholderIfEmpty(sctsCLI.apiURL),
+						source: classifySource(false, apiURLSet, false),
+					},
+				}
+
+				noColor := os.Getenv("NO_COLOR") != ""
+				_, _ = fmt.Fprint(stderr, formatDebugConfig(entries, noColor))
+			}
 
 			return ctx, nil
 		},

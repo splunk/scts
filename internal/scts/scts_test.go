@@ -301,6 +301,52 @@ func TestTokenValueNeverPrinted(t *testing.T) {
 	}
 }
 
+func TestDebugPrintsEffectiveConfigToStderr(t *testing.T) {
+	writeConfigFile(t, `{"timeout":30}`)
+	t.Setenv("SCTS_TOKEN", "some-token")
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--debug", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+	if stdout.String() != "" {
+		t.Errorf("stdout.String() = %q; want empty, debug output must go to stderr", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "timeout") || !strings.Contains(stderr.String(), "30") {
+		t.Errorf("stderr.String() = %q; want to contain resolved timeout", stderr.String())
+	}
+}
+
+func TestDebugNeverPrintsTokenValue(t *testing.T) {
+	const secret = "super-secret-token-value"
+	writeConfigFile(t, `{}`)
+	t.Setenv("SCTS_TOKEN", secret)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--debug", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), secret) || strings.Contains(stderr.String(), secret) {
+		t.Errorf("--debug output leaked token value: stdout = %q, stderr = %q", stdout.String(), stderr.String())
+	}
+}
+
+func TestDebugRespectsNoColor(t *testing.T) {
+	writeConfigFile(t, `{}`)
+	t.Setenv("NO_COLOR", "1")
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), "test-version", []string{"scts", "--debug", "login"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	if code != 0 {
+		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
+	}
+	if strings.Contains(stderr.String(), "\x1b[") {
+		t.Errorf("stderr.String() = %q; want no ANSI escape codes when NO_COLOR is set", stderr.String())
+	}
+}
+
 func TestLocalizingDefaultConfigPathError(t *testing.T) {
 	prev := userConfigDir
 	t.Cleanup(func() { userConfigDir = prev })
