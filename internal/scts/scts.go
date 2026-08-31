@@ -51,7 +51,6 @@ func Run(
 	var flags = struct {
 		version bool
 		timeout int
-		force   bool
 
 		wait          bool
 		splunkVersion splunkVersion
@@ -141,13 +140,6 @@ func Run(
 			return err
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
-			if c.Args().First() == "config" {
-				// The `config` subcommand manages the configuration file itself
-				// (e.g. creating a missing one), so it must not be blocked by
-				// config-loading errors.
-				return ctx, nil
-			}
-
 			fileCfg, err := loadFileConfig(sctsCLI.configPath, c.IsSet("config"), stderr)
 			if err != nil {
 				return ctx, err
@@ -318,7 +310,6 @@ func Run(
 					return err
 				},
 			},
-			newConfigCommand(&sctsCLI, &flags.force),
 		},
 	}
 
