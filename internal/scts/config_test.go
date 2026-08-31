@@ -3,93 +3,91 @@ package scts
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 )
 
-func TestLoadFileConfigMissingFileDefaultPath(t *testing.T) {
-	cfg, err := loadFileConfig(filepath.Join(t.TempDir(), "does-not-exist.json"), false)
-	if err != nil {
-		t.Fatalf("loadFileConfig() error = %v; want nil", err)
-	}
-	if cfg != (fileConfig{}) {
-		t.Errorf("loadFileConfig() = %+v; want zero value", cfg)
-	}
-}
+func TestLoadFileConfig(t *testing.T) {
+	timeout30, timeout3600 := 30, 3600
 
-func TestLoadFileConfigMissingFileExplicitPath(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "does-not-exist.json")
-
-	_, err := loadFileConfig(path, true)
-	if err == nil {
-		t.Fatal("loadFileConfig() error = nil; want error")
-	}
-}
-
-func TestLoadFileConfigInvalidJSON(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scts.json")
-	if err := os.WriteFile(path, []byte("{not valid json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := loadFileConfig(path, false)
-	if err == nil {
-		t.Fatal("loadFileConfig() error = nil; want error")
-	}
-}
-
-func TestLoadFileConfigNegativeTimeout(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scts.json")
-	if err := os.WriteFile(path, []byte(`{"timeout": -1}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := loadFileConfig(path, false)
-	if err == nil {
-		t.Fatal("loadFileConfig() error = nil; want error")
-	}
-}
-
-func TestLoadFileConfigTimeoutAboveMax(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scts.json")
-	if err := os.WriteFile(path, []byte(`{"timeout": 3601}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := loadFileConfig(path, false)
-	if err == nil {
-		t.Fatal("loadFileConfig() error = nil; want error")
-	}
-}
-
-func TestLoadFileConfigTimeoutAtMaxIsValid(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scts.json")
-	if err := os.WriteFile(path, []byte(`{"timeout": 3600}`), 0o600); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name        string
+		createFile  bool
+		fileContent string
+		explicit    bool
+		wantErr     string
+		wantCfg     fileConfig
+	}{
+		{
+			name:       "missing file at default path is not an error",
+			createFile: false,
+			explicit:   false,
+			wantCfg:    fileConfig{},
+		},
+		{
+			name:       "missing file at explicit path is an error",
+			createFile: false,
+			explicit:   true,
+			wantErr:    "config file not found",
+		},
+		{
+			name:        "invalid JSON",
+			createFile:  true,
+			fileContent: "{not valid json",
+			wantErr:     "parsing config file",
+		},
+		{
+			name:        "negative timeout",
+			createFile:  true,
+			fileContent: `{"timeout": -1}`,
+			wantErr:     "invalid timeout in config file",
+		},
+		{
+			name:        "timeout above max",
+			createFile:  true,
+			fileContent: `{"timeout": 3601}`,
+			wantErr:     "invalid timeout in config file",
+		},
+		{
+			name:        "timeout at max is valid",
+			createFile:  true,
+			fileContent: `{"timeout": 3600}`,
+			wantCfg:     fileConfig{Timeout: &timeout3600},
+		},
+		{
+			name:        "valid config with token and timeout",
+			createFile:  true,
+			fileContent: `{"auth":{"token":"secret-token"},"timeout":30}`,
+			wantCfg:     fileConfig{Auth: fileAuthConfig{Token: "secret-token"}, Timeout: &timeout30},
+		},
 	}
 
-	cfg, err := loadFileConfig(path, false)
-	if err != nil {
-		t.Fatalf("loadFileConfig() error = %v; want nil", err)
-	}
-	if cfg.Timeout == nil || *cfg.Timeout != 3600 {
-		t.Errorf("cfg.Timeout = %v; want 3600", cfg.Timeout)
-	}
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "scts.json")
+			if tt.createFile {
+				if err := os.WriteFile(path, []byte(tt.fileContent), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 
-func TestLoadFileConfigValid(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scts.json")
-	if err := os.WriteFile(path, []byte(`{"auth":{"token":"secret-token"},"timeout":30}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+			cfg, err := loadFileConfig(path, tt.explicit)
 
-	cfg, err := loadFileConfig(path, false)
-	if err != nil {
-		t.Fatalf("loadFileConfig() error = %v; want nil", err)
-	}
-	if cfg.Auth.Token != "secret-token" {
-		t.Errorf("cfg.Auth.Token = %q; want %q", cfg.Auth.Token, "secret-token")
-	}
-	if cfg.Timeout == nil || *cfg.Timeout != 30 {
-		t.Errorf("cfg.Timeout = %v; want 30", cfg.Timeout)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("loadFileConfig() error = %v; want to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("loadFileConfig() error = %v; want nil", err)
+			}
+			if diff := cmp.Diff(tt.wantCfg, cfg); diff != "" {
+				t.Errorf("loadFileConfig() mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
