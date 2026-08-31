@@ -249,140 +249,148 @@ func writeConfigFile(t *testing.T, contents string) string {
 	return path
 }
 
-func TestMissingTokenFailsAuthenticatedCommand(t *testing.T) {
-	writeConfigFile(t, `{}`)
+// missingPathPlaceholder in a test case's args/env is replaced with the path
+// to a config file that does not exist, freshly generated per test case.
+const missingPathPlaceholder = "$MISSING_CONFIG_PATH"
 
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
-	}
-	if !strings.Contains(stderr.String(), "no access token configured") {
-		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "no access token configured")
-	}
-}
+// stackListArgs invokes an authenticated command, used by test cases that
+// don't care which authenticated command runs.
+var stackListArgs = []string{"scts", "stack", "list"}
 
-func TestLoginDoesNotRequireToken(t *testing.T) {
-	writeConfigFile(t, `{}`)
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "login"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 0 {
-		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
-	}
-}
-
-func TestTokenEnvOverridesConfigFile(t *testing.T) {
-	writeConfigFile(t, `{"auth":{"token":"file-token"}}`)
-	t.Setenv("SCTS_TOKEN", "env-token")
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 0 {
-		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
-	}
-}
-
-func TestTokenFromConfigFile(t *testing.T) {
-	writeConfigFile(t, `{"auth":{"token":"file-token"}}`)
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 0 {
-		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
-	}
-}
-
-func TestMissingConfigFileAtDefaultPathIsNotAnError(t *testing.T) {
-	testSetConfigDir(t, filepath.Join(t.TempDir(), "does-not-exist"))
-	t.Setenv("SCTS_TOKEN", "some-token")
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 0 {
-		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
-	}
-}
-
-func TestMissingConfigFileAtExplicitFlagPathFailsRun(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "does-not-exist.json")
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "--config", path, "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
-	}
-	if !strings.Contains(stderr.String(), "config file not found") {
-		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "config file not found")
-	}
-}
-
-func TestMissingConfigFileAtExplicitEnvPathFailsRun(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "does-not-exist.json")
-	t.Setenv("SCTS_CONFIG", path)
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
-	}
-	if !strings.Contains(stderr.String(), "config file not found") {
-		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "config file not found")
-	}
-}
-
-func TestMalformedConfigFileFailsRun(t *testing.T) {
-	writeConfigFile(t, `{not valid json`)
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
-	}
-	if !strings.Contains(stderr.String(), "parsing config file") {
-		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "parsing config file")
-	}
-}
-
-func TestNegativeTimeoutInConfigFileFailsRun(t *testing.T) {
-	writeConfigFile(t, `{"timeout":-5}`)
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
-	}
-	if !strings.Contains(stderr.String(), "invalid timeout in config file") {
-		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout in config file")
-	}
-}
-
-func TestTimeoutAboveMaxInConfigFileFailsRun(t *testing.T) {
-	writeConfigFile(t, `{"timeout":3601}`)
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
-	}
-	if !strings.Contains(stderr.String(), "invalid timeout in config file") {
-		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout in config file")
-	}
-}
-
-func TestTokenValueNeverPrinted(t *testing.T) {
+// TestConfigAndAuthLoading covers config/auth loading and precedence
+// behavior end-to-end via Run(). configFile, if non-empty, is written at the
+// default config path before the invocation; noConfigFile skips even that
+// default path's directory, simulating no config file existing anywhere.
+func TestConfigAndAuthLoading(t *testing.T) {
 	const secret = "super-secret-token-value"
-	writeConfigFile(t, fmt.Sprintf(`{"auth":{"token":%q}}`, secret))
 
-	// Trigger an unrelated failure (invalid output format) after config/auth loading,
-	// to ensure the token never leaks into any output path.
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "--output", "foobar", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
+	tests := []struct {
+		name               string
+		configFile         string
+		noConfigFile       bool
+		env                []envVar
+		args               []string
+		wantCode           int
+		wantStderrContains string
+		wantSecret         string
+	}{
+		{
+			name:               "missing token fails authenticated command",
+			configFile:         `{}`,
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "no access token configured",
+		},
+		{
+			name:       "login does not require token",
+			configFile: `{}`,
+			args:       []string{"scts", "login"},
+			wantCode:   0,
+		},
+		{
+			name:       "token env overrides config file",
+			configFile: `{"auth":{"token":"file-token"}}`,
+			env:        []envVar{{key: "SCTS_TOKEN", value: "env-token"}},
+			args:       stackListArgs,
+			wantCode:   0,
+		},
+		{
+			name:       "token from config file",
+			configFile: `{"auth":{"token":"file-token"}}`,
+			args:       stackListArgs,
+			wantCode:   0,
+		},
+		{
+			name:         "missing config file at default path is not an error",
+			noConfigFile: true,
+			env:          []envVar{{key: "SCTS_TOKEN", value: "some-token"}},
+			args:         stackListArgs,
+			wantCode:     0,
+		},
+		{
+			name:               "missing config file at explicit flag path fails run",
+			noConfigFile:       true,
+			args:               []string{"scts", "--config", missingPathPlaceholder, "stack", "list"},
+			wantCode:           1,
+			wantStderrContains: "config file not found",
+		},
+		{
+			name:               "missing config file at explicit env path fails run",
+			noConfigFile:       true,
+			env:                []envVar{{key: "SCTS_CONFIG", value: missingPathPlaceholder}},
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "config file not found",
+		},
+		{
+			name:               "malformed config file fails run",
+			configFile:         `{not valid json`,
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "parsing config file",
+		},
+		{
+			name:               "negative timeout in config file fails run",
+			configFile:         `{"timeout":-5}`,
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "invalid timeout in config file",
+		},
+		{
+			name:               "timeout above max in config file fails run",
+			configFile:         `{"timeout":3601}`,
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "invalid timeout in config file",
+		},
+		{
+			name:       "token value never printed",
+			configFile: fmt.Sprintf(`{"auth":{"token":%q}}`, secret),
+			// Trigger an unrelated failure (invalid output format) after
+			// config/auth loading, to ensure the token never leaks into any
+			// output path.
+			args:       []string{"scts", "--output", "foobar", "stack", "list"},
+			wantCode:   1,
+			wantSecret: secret,
+		},
 	}
-	if strings.Contains(stdout.String(), secret) || strings.Contains(stderr.String(), secret) {
-		t.Errorf("output leaked token value: stdout = %q, stderr = %q", stdout.String(), stderr.String())
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			switch {
+			case tt.noConfigFile:
+				testSetConfigDir(t, filepath.Join(t.TempDir(), "does-not-exist"))
+			case tt.configFile != "":
+				writeConfigFile(t, tt.configFile)
+			}
+
+			missingPath := filepath.Join(t.TempDir(), "does-not-exist.json")
+			args := make([]string, len(tt.args))
+			for i, a := range tt.args {
+				if a == missingPathPlaceholder {
+					a = missingPath
+				}
+				args[i] = a
+			}
+			for _, e := range tt.env {
+				if e.value == missingPathPlaceholder {
+					e.value = missingPath
+				}
+				t.Setenv(e.key, e.value)
+			}
+
+			var stdout, stderr bytes.Buffer
+			code := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+			if code != tt.wantCode {
+				t.Errorf("Run() = %v; want = %v; stderr = %q", code, tt.wantCode, stderr.String())
+			}
+			if tt.wantStderrContains != "" && !strings.Contains(stderr.String(), tt.wantStderrContains) {
+				t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), tt.wantStderrContains)
+			}
+			if tt.wantSecret != "" && (strings.Contains(stdout.String(), tt.wantSecret) || strings.Contains(stderr.String(), tt.wantSecret)) {
+				t.Errorf("output leaked secret value: stdout = %q, stderr = %q", stdout.String(), stderr.String())
+			}
+		})
 	}
 }
 
