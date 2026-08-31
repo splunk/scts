@@ -3,6 +3,7 @@ package scts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -145,7 +146,13 @@ func Run(
 			return err
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
-			fileCfg, err := loadFileConfig(sctsCLI.configPath, c.IsSet("config"))
+			fileCfg, err := loadFileConfig(sctsCLI.configPath)
+			if errors.Is(err, os.ErrNotExist) {
+				if c.IsSet("config") {
+					return ctx, fmt.Errorf("config file not found: %s", sctsCLI.configPath)
+				}
+				err = nil
+			}
 			if err != nil {
 				return ctx, err
 			}

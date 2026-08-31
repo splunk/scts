@@ -1,6 +1,7 @@
 package scts
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,24 +14,17 @@ func TestLoadFileConfig(t *testing.T) {
 	timeout30, timeout3600 := 30, 3600
 
 	tests := []struct {
-		name        string
-		createFile  bool
-		fileContent string
-		explicit    bool
-		wantErr     string
-		wantCfg     fileConfig
+		name         string
+		createFile   bool
+		fileContent  string
+		wantErr      string
+		wantNotExist bool
+		wantCfg      fileConfig
 	}{
 		{
-			name:       "missing file at default path is not an error",
-			createFile: false,
-			explicit:   false,
-			wantCfg:    fileConfig{},
-		},
-		{
-			name:       "missing file at explicit path is an error",
-			createFile: false,
-			explicit:   true,
-			wantErr:    "config file not found",
+			name:         "missing file",
+			createFile:   false,
+			wantNotExist: true,
 		},
 		{
 			name:        "invalid JSON",
@@ -73,7 +67,14 @@ func TestLoadFileConfig(t *testing.T) {
 				}
 			}
 
-			cfg, err := loadFileConfig(path, tt.explicit)
+			cfg, err := loadFileConfig(path)
+
+			if tt.wantNotExist {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("loadFileConfig() error = %v; want errors.Is(err, os.ErrNotExist)", err)
+				}
+				return
+			}
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
