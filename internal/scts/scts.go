@@ -117,7 +117,12 @@ func Run(
 				),
 				Sources:     cli.EnvVars("SCTS_TIMEOUT"),
 				Destination: &flags.timeout,
-				Validator:   validateTimeout,
+				Validator: func(seconds int) error {
+					if seconds < 0 || seconds > maxTimeoutSeconds {
+						return fmt.Errorf("invalid timeout: %d: must be between 0 and %d", seconds, maxTimeoutSeconds)
+					}
+					return nil
+				},
 			},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
@@ -145,10 +150,20 @@ func Run(
 				return ctx, err
 			}
 
-			sctsCLI.timeout = resolveTimeout(c.IsSet("timeout"), flags.timeout, fileCfg.Timeout)
+			switch {
+			case c.IsSet("timeout"):
+				sctsCLI.timeout = flags.timeout
+			case fileCfg.Timeout != nil:
+				sctsCLI.timeout = *fileCfg.Timeout
+			default:
+				sctsCLI.timeout = 0
+			}
 
-			token, tokenSet := os.LookupEnv("SCTS_TOKEN")
-			sctsCLI.token = resolveToken(tokenSet, token, fileCfg.Auth.Token)
+			if token, ok := os.LookupEnv("SCTS_TOKEN"); ok {
+				sctsCLI.token = token
+			} else {
+				sctsCLI.token = fileCfg.Auth.Token
+			}
 
 			return ctx, nil
 		},

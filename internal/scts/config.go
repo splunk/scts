@@ -16,14 +16,6 @@ const configFilename = "scts.json"
 // extra digit rather than silently accepting an unreasonable value.
 const maxTimeoutSeconds = 3600
 
-// validateTimeout reports whether seconds is a valid request timeout.
-func validateTimeout(seconds int) error {
-	if seconds < 0 || seconds > maxTimeoutSeconds {
-		return fmt.Errorf("invalid timeout: %d: must be between 0 and %d", seconds, maxTimeoutSeconds)
-	}
-	return nil
-}
-
 // for test purposes, since [os.UserConfigDir] is os-dependent.
 var userConfigDir = os.UserConfigDir
 
@@ -72,30 +64,11 @@ func loadFileConfig(path string, explicit bool) (fileConfig, error) {
 		return fileConfig{}, fmt.Errorf("parsing config file %s: %w", path, err)
 	}
 
-	if cfg.Timeout != nil {
-		if err := validateTimeout(*cfg.Timeout); err != nil {
-			return fileConfig{}, fmt.Errorf("invalid timeout in config file %s: %w", path, err)
-		}
+	if cfg.Timeout != nil && (*cfg.Timeout < 0 || *cfg.Timeout > maxTimeoutSeconds) {
+		return fileConfig{}, fmt.Errorf("invalid timeout in config file %s: %d: must be between 0 and %d", path, *cfg.Timeout, maxTimeoutSeconds)
 	}
 
 	return cfg, nil
-}
-
-func resolveTimeout(cliSet bool, cliValue int, fileValue *int) int {
-	if cliSet {
-		return cliValue
-	}
-	if fileValue != nil {
-		return *fileValue
-	}
-	return 0
-}
-
-func resolveToken(envSet bool, envValue, fileValue string) string {
-	if envSet {
-		return envValue
-	}
-	return fileValue
 }
 
 // requireToken returns an error if no access token has been resolved from
