@@ -41,11 +41,66 @@ func testSetConfigDir(t *testing.T, path string) {
 
 var update = flag.Bool("update", false, "")
 
+// invocation is a single `scts` command line from a TestCaptureOutput testdata
+// file, optionally preceded by KEY=VALUE tokens that are set as environment
+// variables for the duration of that invocation, e.g.:
+//
+//	SCTS_OUTPUT=foo scts stack list
+type invocation struct {
+	env  []envVar
+	args []string
+}
+
+type envVar struct {
+	key, value string
+}
+
+// parseInvocation splits a line into leading KEY=VALUE environment
+// assignments and the remaining `scts ...` command line.
+func parseInvocation(t *testing.T, line string) invocation {
+	fields := strings.Fields(line)
+
+	var env []envVar
+	for len(fields) > 0 {
+		key, value, ok := strings.Cut(fields[0], "=")
+		if !ok {
+			break
+		}
+		env = append(env, envVar{key: key, value: value})
+		fields = fields[1:]
+	}
+
+	if len(fields) == 0 || fields[0] != "scts" {
+		t.Fatalf("invalid instruction %q", line)
+	}
+
+	return invocation{env: env, args: fields}
+}
+
+func (inv invocation) String() string {
+	var b strings.Builder
+	for _, e := range inv.env {
+		fmt.Fprintf(&b, "%s=%s ", e.key, e.value)
+	}
+	b.WriteString(strings.Join(inv.args, " "))
+	return b.String()
+}
+
+func runInvocation(t *testing.T, inv invocation) (stdout, stderr bytes.Buffer, exitCode int) {
+	for _, e := range inv.env {
+		t.Setenv(e.key, e.value)
+	}
+	exitCode = Run(t.Context(), "test-version", inv.args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	return stdout, stderr, exitCode
+}
+
 // TestCaptureOutput runs all test cases stored as files in ./testdata/TestCaptureOutput.
 //
 // Such files are txtar files containing the scts commands to execute and the expected
 // stdout, stderr and exit code. When multiple scts commands are present in the testfile,
-// the test assert that all of the command executions results are the same.
+// the test assert that all of the command executions results are the same. Each command
+// line may be preceded by KEY=VALUE tokens to set environment variables for that
+// invocation only, e.g. `SCTS_OUTPUT=foo scts stack list`.
 //
 // Use this test for all cases, that do not require any other additional setup like
 // network calls, file IO, mainly CLI parsing, argument validations.
@@ -72,20 +127,14 @@ func TestCaptureOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			var invocations [][]string
+			var invocations []invocation
 
 			for line := range strings.Lines(string(ar.Comment)) {
 				line = strings.TrimRight(line, "\n")
-				exploded := strings.Fields(line)
-				if len(exploded) == 0 {
+				if len(strings.Fields(line)) == 0 {
 					continue
 				}
-				switch exploded[0] {
-				case "scts":
-					invocations = append(invocations, exploded)
-				default:
-					t.Fatalf("invalid instruction %q", exploded[0])
-				}
+				invocations = append(invocations, parseInvocation(t, line))
 			}
 
 			if len(invocations) == 0 {
@@ -98,9 +147,8 @@ func TestCaptureOutput(t *testing.T) {
 					firstExitCode            = 0
 				)
 
-				for i, args := range invocations {
-					var stdout, stderr bytes.Buffer
-					gotExitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+				for i, inv := range invocations {
+					stdout, stderr, gotExitCode := runInvocation(t, inv)
 
 					if i == 0 {
 						firstStdout = stdout.String()
@@ -108,13 +156,13 @@ func TestCaptureOutput(t *testing.T) {
 						firstExitCode = gotExitCode
 					} else {
 						if gotExitCode != firstExitCode {
-							t.Errorf("%v: exit code = %v; want %v; as in %v", strings.Join(args, " "), gotExitCode, firstExitCode, strings.Join(invocations[0], " "))
+							t.Errorf("%v: exit code = %v; want %v; as in %v", inv, gotExitCode, firstExitCode, invocations[0])
 						}
 						if diff := cmp.Diff(firstStdout, stdout.String()); diff != "" {
-							t.Errorf("%v: stdout mismatch than in %v (-want +got):\n%s", strings.Join(args, " "), strings.Join(invocations[0], " "), diff)
+							t.Errorf("%v: stdout mismatch than in %v (-want +got):\n%s", inv, invocations[0], diff)
 						}
 						if diff := cmp.Diff(firstStderr, stderr.String()); diff != "" {
-							t.Errorf("%v: stderr mismatch than in %v (-want +got):\n%s", strings.Join(args, " "), strings.Join(invocations[0], " "), diff)
+							t.Errorf("%v: stderr mismatch than in %v (-want +got):\n%s", inv, invocations[0], diff)
 						}
 					}
 				}
@@ -134,9 +182,8 @@ func TestCaptureOutput(t *testing.T) {
 				return
 			}
 
-			for _, args := range invocations {
-				var stdout, stderr bytes.Buffer
-				gotExitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+			for _, inv := range invocations {
+				stdout, stderr, gotExitCode := runInvocation(t, inv)
 
 				txtarFile := func(name string) string {
 					for _, f := range ar.Files {
@@ -152,13 +199,13 @@ func TestCaptureOutput(t *testing.T) {
 				wantExitCode := txtarFile("exit-code")
 
 				if fmt.Sprintf("%v\n", gotExitCode) != wantExitCode {
-					t.Errorf("%v: exit code = %v; want %v", strings.Join(args, " "), gotExitCode, wantExitCode)
+					t.Errorf("%v: exit code = %v; want %v", inv, gotExitCode, wantExitCode)
 				}
 				if diff := cmp.Diff(wantStdout, stdout.String()); diff != "" {
-					t.Errorf("%v: stdout mismatch (-want +got):\n%s", strings.Join(args, " "), diff)
+					t.Errorf("%v: stdout mismatch (-want +got):\n%s", inv, diff)
 				}
 				if diff := cmp.Diff(wantStderr, stderr.String()); diff != "" {
-					t.Errorf("%v: stderr mismatch (-want +got):\n%s", strings.Join(args, " "), diff)
+					t.Errorf("%v: stderr mismatch (-want +got):\n%s", inv, diff)
 				}
 			}
 		})
