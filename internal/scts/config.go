@@ -16,6 +16,10 @@ const configFilename = "scts.json"
 // extra digit rather than silently accepting an unreasonable value.
 const maxTimeoutSeconds = 3600
 
+// defaultTimeoutSeconds is used when no timeout is set via flag, environment
+// variable or config file.
+const defaultTimeoutSeconds = 30
+
 // for test purposes, since [os.UserConfigDir] is os-dependent.
 var userConfigDir = os.UserConfigDir
 

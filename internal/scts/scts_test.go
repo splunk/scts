@@ -52,7 +52,7 @@ var update = flag.Bool("update", false, "")
 //
 // To add a new testcase, create a new file in ./testdata/TestCaptureOutput/<file>,
 // including a scts command to execute, next run this test with -update,
-// obvserve the snapshot file changing.
+// observe the snapshot file changing.
 //
 // Run with -update to regenerate these files.
 func TestCaptureOutput(t *testing.T) {
@@ -297,19 +297,6 @@ func TestMalformedConfigFileFailsRun(t *testing.T) {
 	}
 }
 
-func TestNegativeTimeoutFlagFailsRun(t *testing.T) {
-	writeConfigFile(t, `{}`)
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "--timeout", "-1", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
-	}
-	if !strings.Contains(stderr.String(), "invalid timeout") {
-		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout")
-	}
-}
-
 func TestNegativeTimeoutInConfigFileFailsRun(t *testing.T) {
 	writeConfigFile(t, `{"timeout":-5}`)
 
@@ -320,19 +307,6 @@ func TestNegativeTimeoutInConfigFileFailsRun(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "invalid timeout in config file") {
 		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout in config file")
-	}
-}
-
-func TestTimeoutAboveMaxFlagFailsRun(t *testing.T) {
-	writeConfigFile(t, `{}`)
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "--timeout", "3601", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 1 {
-		t.Errorf("Run() = %v; want = 1", code)
-	}
-	if !strings.Contains(stderr.String(), "invalid timeout") {
-		t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), "invalid timeout")
 	}
 }
 

@@ -63,12 +63,11 @@ func Run(
 		id string
 	}{}
 
-	apiURL := os.Getenv("SCTS_API_URL")
-
 	sctsCLI := sctsCLI{
 		configPath:   defaultConfigFile,
 		outputFormat: outputFormatText,
-		apiURL:       apiURL,
+		timeout:      defaultTimeoutSeconds,
+		apiURL:       os.Getenv("SCTS_API_URL"),
 		stdin:        stdin,
 		stdout:       stdout,
 	}
@@ -112,10 +111,11 @@ func Run(
 			&cli.IntFlag{
 				Name: "timeout",
 				Usage: fmt.Sprintf(
-					"request timeout in seconds, 0-%d; 0 means no timeout; falls back to the config file value, then to no timeout",
+					"request timeout in seconds, 0-%d; 0 means no timeout",
 					maxTimeoutSeconds,
 				),
 				Sources:     cli.EnvVars("SCTS_TIMEOUT"),
+				DefaultText: fmt.Sprintf("%d", defaultTimeoutSeconds),
 				Destination: &flags.timeout,
 				Validator: func(seconds int) error {
 					if seconds < 0 || seconds > maxTimeoutSeconds {
@@ -155,8 +155,6 @@ func Run(
 				sctsCLI.timeout = flags.timeout
 			case fileCfg.Timeout != nil:
 				sctsCLI.timeout = *fileCfg.Timeout
-			default:
-				sctsCLI.timeout = 0
 			}
 
 			if token, ok := os.LookupEnv("SCTS_TOKEN"); ok {

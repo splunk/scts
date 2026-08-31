@@ -23,7 +23,7 @@ GLOBAL OPTIONS:
    --version        print the SCTS CLI version
    --config string  SCTS global configuration file (default: /home/user/.config/scts/scts.json) [$SCTS_CONFIG]
    --output string  output format: [text json] (default: text) [$SCTS_OUTPUT]
-   --timeout int    request timeout in seconds, 0-3600; 0 means no timeout; falls back to the config file value, then to no timeout (default: 0) [$SCTS_TIMEOUT]
+   --timeout int    request timeout in seconds, 0-3600; 0 means no timeout (default: 30) [$SCTS_TIMEOUT]
    --help, -h       show help
 -- stderr --
 -- exit-code --
