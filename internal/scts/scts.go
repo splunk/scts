@@ -51,7 +51,6 @@ func Run(
 	var flags = struct {
 		version bool
 		timeout int
-		debug   bool
 		force   bool
 
 		wait          bool
@@ -65,7 +64,7 @@ func Run(
 		id string
 	}{}
 
-	apiURL, apiURLSet := os.LookupEnv("SCTS_API_URL")
+	apiURL := os.Getenv("SCTS_API_URL")
 
 	sctsCLI := sctsCLI{
 		configPath:   defaultConfigFile,
@@ -121,11 +120,6 @@ func Run(
 				Destination: &flags.timeout,
 				Validator:   validateTimeout,
 			},
-			&cli.BoolFlag{
-				Name:        "debug",
-				Usage:       "run CLI in debug mode",
-				Destination: &flags.debug,
-			},
 		},
 		Action: func(ctx context.Context, c *cli.Command) error {
 			if c.Args().Len() != 0 {
@@ -163,10 +157,6 @@ func Run(
 
 			token, tokenSet := os.LookupEnv("SCTS_TOKEN")
 			sctsCLI.token = resolveToken(tokenSet, token, fileCfg.Auth.Token)
-
-			if flags.debug {
-				printDebugConfig(stderr, &sctsCLI, args, fileCfg, tokenSet, apiURLSet)
-			}
 
 			return ctx, nil
 		},
