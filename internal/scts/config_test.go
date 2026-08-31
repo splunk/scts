@@ -1,16 +1,13 @@
 package scts
 
 import (
-	"bytes"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
 func TestLoadFileConfigMissingFileDefaultPath(t *testing.T) {
-	cfg, err := loadFileConfig(filepath.Join(t.TempDir(), "does-not-exist.json"), false, io.Discard)
+	cfg, err := loadFileConfig(filepath.Join(t.TempDir(), "does-not-exist.json"), false)
 	if err != nil {
 		t.Fatalf("loadFileConfig() error = %v; want nil", err)
 	}
@@ -22,7 +19,7 @@ func TestLoadFileConfigMissingFileDefaultPath(t *testing.T) {
 func TestLoadFileConfigMissingFileExplicitPath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "does-not-exist.json")
 
-	_, err := loadFileConfig(path, true, io.Discard)
+	_, err := loadFileConfig(path, true)
 	if err == nil {
 		t.Fatal("loadFileConfig() error = nil; want error")
 	}
@@ -34,7 +31,7 @@ func TestLoadFileConfigInvalidJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := loadFileConfig(path, false, io.Discard)
+	_, err := loadFileConfig(path, false)
 	if err == nil {
 		t.Fatal("loadFileConfig() error = nil; want error")
 	}
@@ -46,7 +43,7 @@ func TestLoadFileConfigNegativeTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := loadFileConfig(path, false, io.Discard)
+	_, err := loadFileConfig(path, false)
 	if err == nil {
 		t.Fatal("loadFileConfig() error = nil; want error")
 	}
@@ -58,7 +55,7 @@ func TestLoadFileConfigTimeoutAboveMax(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := loadFileConfig(path, false, io.Discard)
+	_, err := loadFileConfig(path, false)
 	if err == nil {
 		t.Fatal("loadFileConfig() error = nil; want error")
 	}
@@ -70,7 +67,7 @@ func TestLoadFileConfigTimeoutAtMaxIsValid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := loadFileConfig(path, false, io.Discard)
+	cfg, err := loadFileConfig(path, false)
 	if err != nil {
 		t.Fatalf("loadFileConfig() error = %v; want nil", err)
 	}
@@ -85,7 +82,7 @@ func TestLoadFileConfigValid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := loadFileConfig(path, false, io.Discard)
+	cfg, err := loadFileConfig(path, false)
 	if err != nil {
 		t.Fatalf("loadFileConfig() error = %v; want nil", err)
 	}
@@ -94,36 +91,6 @@ func TestLoadFileConfigValid(t *testing.T) {
 	}
 	if cfg.Timeout == nil || *cfg.Timeout != 30 {
 		t.Errorf("cfg.Timeout = %v; want 30", cfg.Timeout)
-	}
-}
-
-func TestLoadFileConfigWarnsOnLoosePermissions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scts.json")
-	if err := os.WriteFile(path, []byte(`{}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	var warn bytes.Buffer
-	if _, err := loadFileConfig(path, false, &warn); err != nil {
-		t.Fatalf("loadFileConfig() error = %v; want nil", err)
-	}
-	if !strings.Contains(warn.String(), "readable or writable by others") {
-		t.Errorf("warn.String() = %q; want a loose-permissions warning", warn.String())
-	}
-}
-
-func TestLoadFileConfigNoWarningOnStrictPermissions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "scts.json")
-	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var warn bytes.Buffer
-	if _, err := loadFileConfig(path, false, &warn); err != nil {
-		t.Fatalf("loadFileConfig() error = %v; want nil", err)
-	}
-	if warn.String() != "" {
-		t.Errorf("warn.String() = %q; want no warning for 0600 permissions", warn.String())
 	}
 }
 

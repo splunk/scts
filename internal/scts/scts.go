@@ -140,7 +140,7 @@ func Run(
 			return err
 		},
 		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
-			fileCfg, err := loadFileConfig(sctsCLI.configPath, c.IsSet("config"), stderr)
+			fileCfg, err := loadFileConfig(sctsCLI.configPath, c.IsSet("config"))
 			if err != nil {
 				return ctx, err
 			}

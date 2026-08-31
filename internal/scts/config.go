@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -45,24 +44,14 @@ type fileAuthConfig struct {
 	Token string `json:"token"`
 }
 
-// permTooOpen reports whether perm grants any access to group or other,
-// beyond owner read/write. The config file may contain an access token, so
-// it should be readable only by its owner.
-func permTooOpen(perm os.FileMode) bool {
-	return perm&0o077 != 0
-}
-
 // loadFileConfig reads and validates the configuration file at path. explicit
 // indicates the path was set via --config or SCTS_CONFIG rather than the
 // default location; in that case a missing file is an error, since it most
 // likely points at a typo'd path. Otherwise a missing file is not an error
 // and yields the zero value fileConfig, since no config file has to exist
-// at the default location. If the file is readable or writable by anyone
-// other than its owner, a warning is written to warn; the file is still
-// loaded, since the value of failing shut is unclear when the file might
-// only contain a timeout and no secret.
-func loadFileConfig(path string, explicit bool, warn io.Writer) (fileConfig, error) {
-	info, err := os.Stat(path)
+// at the default location.
+func loadFileConfig(path string, explicit bool) (fileConfig, error) {
+	_, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if explicit {
 			return fileConfig{}, fmt.Errorf("config file not found: %s", path)
@@ -71,10 +60,6 @@ func loadFileConfig(path string, explicit bool, warn io.Writer) (fileConfig, err
 	}
 	if err != nil {
 		return fileConfig{}, fmt.Errorf("reading config file %s: %w", path, err)
-	}
-
-	if permTooOpen(info.Mode().Perm()) {
-		fmt.Fprintf(warn, "warning: config file %s is readable or writable by others (mode %s); it may contain an access token, consider running `chmod 600 %s`\n", path, info.Mode().Perm(), path)
 	}
 
 	data, err := os.ReadFile(path)

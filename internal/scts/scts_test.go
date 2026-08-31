@@ -349,22 +349,6 @@ func TestTimeoutAboveMaxInConfigFileFailsRun(t *testing.T) {
 	}
 }
 
-func TestConfigFileLoosePermissionsWarnsButStillLoads(t *testing.T) {
-	path := writeConfigFile(t, `{"auth":{"token":"a-token"}}`)
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), "test-version", []string{"scts", "stack", "list"}, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-	if code != 0 {
-		t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
-	}
-	if !strings.Contains(stderr.String(), "readable or writable by others") {
-		t.Errorf("stderr.String() = %q; want a loose-permissions warning", stderr.String())
-	}
-}
-
 func TestTokenValueNeverPrinted(t *testing.T) {
 	const secret = "super-secret-token-value"
 	writeConfigFile(t, fmt.Sprintf(`{"auth":{"token":%q}}`, secret))
