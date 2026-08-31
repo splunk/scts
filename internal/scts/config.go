@@ -65,13 +65,3 @@ func loadFileConfig(path string) (fileConfig, error) {
 
 	return cfg, nil
 }
-
-// requireToken returns an error if no access token has been resolved from
-// SCTS_TOKEN or the config file's auth.token. The error message never
-// includes the token value.
-func (s *sctsCLI) requireToken() error {
-	if s.token == "" {
-		return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
-	}
-	return nil
-}
