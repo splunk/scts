@@ -26,8 +26,9 @@ OPTIONS:
    --help, -h  show help
 
 GLOBAL OPTIONS:
-   --config string  SCTS global confiugraion file (default: /home/user/.config/scts/scts.json)
-   --output string  output format: [text json] (default: text)
+   --config string  SCTS global configuration file (default: /home/user/.config/scts/scts.json) [$SCTS_CONFIG]
+   --output string  output format: [text json] (default: text) [$SCTS_OUTPUT]
+   --timeout int    request timeout in seconds, 0-3600; 0 means no timeout (default: 30) [$SCTS_TIMEOUT]
 -- stderr --
 -- exit-code --
 0

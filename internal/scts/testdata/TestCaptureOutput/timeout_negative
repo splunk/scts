@@ -1,0 +1,6 @@
+scts --timeout -1 stack list
+-- stdout --
+-- stderr --
+invalid value "-1" for flag -timeout: invalid timeout: -1: must be between 0 and 3600
+-- exit-code --
+1

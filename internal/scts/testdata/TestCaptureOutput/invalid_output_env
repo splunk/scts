@@ -1,0 +1,8 @@
+SCTS_OUTPUT=foobar scts
+SCTS_OUTPUT=foobar scts stack list
+SCTS_OUTPUT=foobar scts login
+-- stdout --
+-- stderr --
+could not parse "foobar" as string value from environment variable "SCTS_OUTPUT" for flag output: invalid output mode: "foobar"
+-- exit-code --
+1

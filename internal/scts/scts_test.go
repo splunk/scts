@@ -41,18 +41,73 @@ func testSetConfigDir(t *testing.T, path string) {
 
 var update = flag.Bool("update", false, "")
 
+// invocation is a single `scts` command line from a TestCaptureOutput testdata
+// file, optionally preceded by KEY=VALUE tokens that are set as environment
+// variables for the duration of that invocation, e.g.:
+//
+//	SCTS_OUTPUT=foo scts stack list
+type invocation struct {
+	env  []envVar
+	args []string
+}
+
+type envVar struct {
+	key, value string
+}
+
+// parseInvocation splits a line into leading KEY=VALUE environment
+// assignments and the remaining `scts ...` command line.
+func parseInvocation(t *testing.T, line string) invocation {
+	fields := strings.Fields(line)
+
+	var env []envVar
+	for len(fields) > 0 {
+		key, value, ok := strings.Cut(fields[0], "=")
+		if !ok {
+			break
+		}
+		env = append(env, envVar{key: key, value: value})
+		fields = fields[1:]
+	}
+
+	if len(fields) == 0 || fields[0] != "scts" {
+		t.Fatalf("invalid instruction %q", line)
+	}
+
+	return invocation{env: env, args: fields}
+}
+
+func (inv invocation) String() string {
+	var b strings.Builder
+	for _, e := range inv.env {
+		fmt.Fprintf(&b, "%s=%s ", e.key, e.value)
+	}
+	b.WriteString(strings.Join(inv.args, " "))
+	return b.String()
+}
+
+func runInvocation(t *testing.T, inv invocation) (stdout, stderr bytes.Buffer, exitCode int) {
+	for _, e := range inv.env {
+		t.Setenv(e.key, e.value)
+	}
+	exitCode = Run(t.Context(), "test-version", inv.args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+	return stdout, stderr, exitCode
+}
+
 // TestCaptureOutput runs all test cases stored as files in ./testdata/TestCaptureOutput.
 //
 // Such files are txtar files containing the scts commands to execute and the expected
 // stdout, stderr and exit code. When multiple scts commands are present in the testfile,
-// the test assert that all of the command executions results are the same.
+// the test assert that all of the command executions results are the same. Each command
+// line may be preceded by KEY=VALUE tokens to set environment variables for that
+// invocation only, e.g. `SCTS_OUTPUT=foo scts stack list`.
 //
 // Use this test for all cases, that do not require any other additional setup like
 // network calls, file IO, mainly CLI parsing, argument validations.
 //
 // To add a new testcase, create a new file in ./testdata/TestCaptureOutput/<file>,
 // including a scts command to execute, next run this test with -update,
-// obvserve the snapshot file changing.
+// observe the snapshot file changing.
 //
 // Run with -update to regenerate these files.
 func TestCaptureOutput(t *testing.T) {
@@ -72,20 +127,14 @@ func TestCaptureOutput(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			var invocations [][]string
+			var invocations []invocation
 
 			for line := range strings.Lines(string(ar.Comment)) {
 				line = strings.TrimRight(line, "\n")
-				exploded := strings.Fields(line)
-				if len(exploded) == 0 {
+				if len(strings.Fields(line)) == 0 {
 					continue
 				}
-				switch exploded[0] {
-				case "scts":
-					invocations = append(invocations, exploded)
-				default:
-					t.Fatalf("invalid instruction %q", exploded[0])
-				}
+				invocations = append(invocations, parseInvocation(t, line))
 			}
 
 			if len(invocations) == 0 {
@@ -98,9 +147,8 @@ func TestCaptureOutput(t *testing.T) {
 					firstExitCode            = 0
 				)
 
-				for i, args := range invocations {
-					var stdout, stderr bytes.Buffer
-					gotExitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+				for i, inv := range invocations {
+					stdout, stderr, gotExitCode := runInvocation(t, inv)
 
 					if i == 0 {
 						firstStdout = stdout.String()
@@ -108,13 +156,13 @@ func TestCaptureOutput(t *testing.T) {
 						firstExitCode = gotExitCode
 					} else {
 						if gotExitCode != firstExitCode {
-							t.Errorf("%v: exit code = %v; want %v; as in %v", strings.Join(args, " "), gotExitCode, firstExitCode, strings.Join(invocations[0], " "))
+							t.Errorf("%v: exit code = %v; want %v; as in %v", inv, gotExitCode, firstExitCode, invocations[0])
 						}
 						if diff := cmp.Diff(firstStdout, stdout.String()); diff != "" {
-							t.Errorf("%v: stdout mismatch than in %v (-want +got):\n%s", strings.Join(args, " "), strings.Join(invocations[0], " "), diff)
+							t.Errorf("%v: stdout mismatch than in %v (-want +got):\n%s", inv, invocations[0], diff)
 						}
 						if diff := cmp.Diff(firstStderr, stderr.String()); diff != "" {
-							t.Errorf("%v: stderr mismatch than in %v (-want +got):\n%s", strings.Join(args, " "), strings.Join(invocations[0], " "), diff)
+							t.Errorf("%v: stderr mismatch than in %v (-want +got):\n%s", inv, invocations[0], diff)
 						}
 					}
 				}
@@ -134,9 +182,8 @@ func TestCaptureOutput(t *testing.T) {
 				return
 			}
 
-			for _, args := range invocations {
-				var stdout, stderr bytes.Buffer
-				gotExitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+			for _, inv := range invocations {
+				stdout, stderr, gotExitCode := runInvocation(t, inv)
 
 				txtarFile := func(name string) string {
 					for _, f := range ar.Files {
@@ -152,13 +199,13 @@ func TestCaptureOutput(t *testing.T) {
 				wantExitCode := txtarFile("exit-code")
 
 				if fmt.Sprintf("%v\n", gotExitCode) != wantExitCode {
-					t.Errorf("%v: exit code = %v; want %v", strings.Join(args, " "), gotExitCode, wantExitCode)
+					t.Errorf("%v: exit code = %v; want %v", inv, gotExitCode, wantExitCode)
 				}
 				if diff := cmp.Diff(wantStdout, stdout.String()); diff != "" {
-					t.Errorf("%v: stdout mismatch (-want +got):\n%s", strings.Join(args, " "), diff)
+					t.Errorf("%v: stdout mismatch (-want +got):\n%s", inv, diff)
 				}
 				if diff := cmp.Diff(wantStderr, stderr.String()); diff != "" {
-					t.Errorf("%v: stderr mismatch (-want +got):\n%s", strings.Join(args, " "), diff)
+					t.Errorf("%v: stderr mismatch (-want +got):\n%s", inv, diff)
 				}
 			}
 		})
@@ -177,6 +224,164 @@ func TestMissingArgs(t *testing.T) {
 	wantStdErr := "missing args\n"
 	if stderr.String() != wantStdErr {
 		t.Errorf("stdout.String() = %q; want = %q", stderr.String(), wantStdErr)
+	}
+}
+
+// writeConfigFile writes contents to <configDir>/scts/scts.json, where configDir
+// backs userConfigDir for the duration of the test, and returns the config file path.
+func writeConfigFile(t *testing.T, contents string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	testSetConfigDir(t, root)
+
+	path, err := userConfigFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// TestConfigAndAuthLoading covers config/auth loading and precedence
+// behavior end-to-end via Run(). configFile, if non-empty, is written at the
+// default config path before the invocation; noConfigFile skips even that
+// default path's directory, simulating no config file existing anywhere.
+func TestConfigAndAuthLoading(t *testing.T) {
+	const secret = "super-secret-token-value"
+
+	// stackListArgs invokes an authenticated command, used by test cases
+	// that don't care which authenticated command runs.
+	stackListArgs := []string{"scts", "stack", "list"}
+
+	missingPath := filepath.Join(t.TempDir(), "does-not-exist.json")
+
+	tests := []struct {
+		name               string
+		configFile         string
+		noConfigFile       bool
+		env                []envVar
+		args               []string
+		wantCode           int
+		wantStderrContains string
+		outputNotContains  string
+	}{
+		{
+			name:               "missing token fails authenticated command",
+			configFile:         `{}`,
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "no access token configured",
+		},
+		{
+			name:       "login does not require token",
+			configFile: `{}`,
+			args:       []string{"scts", "login"},
+			wantCode:   0,
+		},
+		{
+			name:       "token env overrides config file",
+			configFile: `{"auth":{"token":"file-token"}}`,
+			env:        []envVar{{key: "SCTS_TOKEN", value: "env-token"}},
+			args:       stackListArgs,
+			wantCode:   0,
+			// TODO: this only asserts that resolution succeeds (some token
+			// is present), not that env-token specifically was the one
+			// used, since stack list doesn't call the SCTS API yet. Update
+			// once we have a mock SCTS API to assert against.
+		},
+		{
+			name:       "token from config file",
+			configFile: `{"auth":{"token":"file-token"}}`,
+			args:       stackListArgs,
+			wantCode:   0,
+		},
+		{
+			name:         "missing config file at default path is not an error",
+			noConfigFile: true,
+			env:          []envVar{{key: "SCTS_TOKEN", value: "some-token"}},
+			args:         stackListArgs,
+			wantCode:     0,
+		},
+		{
+			name:               "missing config file at explicit flag path fails run",
+			noConfigFile:       true,
+			args:               []string{"scts", "--config", missingPath, "stack", "list"},
+			wantCode:           1,
+			wantStderrContains: "config file not found",
+		},
+		{
+			name:               "missing config file at explicit env path fails run",
+			noConfigFile:       true,
+			env:                []envVar{{key: "SCTS_CONFIG", value: missingPath}},
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "config file not found",
+		},
+		{
+			name:               "malformed config file fails run",
+			configFile:         `{not valid json`,
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "parsing config file",
+		},
+		{
+			name:               "negative timeout in config file fails run",
+			configFile:         `{"timeout":-5}`,
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "invalid timeout in config file",
+		},
+		{
+			name:               "timeout above max in config file fails run",
+			configFile:         `{"timeout":3601}`,
+			args:               stackListArgs,
+			wantCode:           1,
+			wantStderrContains: "invalid timeout in config file",
+		},
+		{
+			name:       "token value never printed",
+			configFile: fmt.Sprintf(`{"auth":{"token":%q}}`, secret),
+			// Trigger an unrelated failure (invalid output format) after
+			// config/auth loading, to ensure the token never leaks into any
+			// output path.
+			args:              []string{"scts", "--output", "foobar", "stack", "list"},
+			wantCode:          1,
+			outputNotContains: secret,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			switch {
+			case tt.noConfigFile:
+				testSetConfigDir(t, filepath.Join(t.TempDir(), "does-not-exist"))
+			case tt.configFile != "":
+				writeConfigFile(t, tt.configFile)
+			}
+
+			for _, e := range tt.env {
+				t.Setenv(e.key, e.value)
+			}
+
+			var stdout, stderr bytes.Buffer
+			code := Run(t.Context(), "test-version", tt.args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+			if code != tt.wantCode {
+				t.Errorf("Run() = %v; want = %v; stderr = %q", code, tt.wantCode, stderr.String())
+			}
+			if tt.wantStderrContains != "" && !strings.Contains(stderr.String(), tt.wantStderrContains) {
+				t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), tt.wantStderrContains)
+			}
+			if tt.outputNotContains != "" && (strings.Contains(stdout.String(), tt.outputNotContains) || strings.Contains(stderr.String(), tt.outputNotContains)) {
+				t.Errorf("output leaked secret value: stdout = %q, stderr = %q", stdout.String(), stderr.String())
+			}
+		})
 	}
 }
 

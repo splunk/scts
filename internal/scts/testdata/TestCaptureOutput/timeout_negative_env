@@ -1,0 +1,6 @@
+SCTS_TIMEOUT=-1 scts stack list
+-- stdout --
+-- stderr --
+could not parse "-1" as int value from environment variable "SCTS_TIMEOUT" for flag timeout: invalid timeout: -1: must be between 0 and 3600
+-- exit-code --
+1
