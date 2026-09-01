@@ -249,20 +249,18 @@ func writeConfigFile(t *testing.T, contents string) string {
 	return path
 }
 
-// missingPathPlaceholder in a test case's args/env is replaced with the path
-// to a config file that does not exist, freshly generated per test case.
-const missingPathPlaceholder = "$MISSING_CONFIG_PATH"
-
-// stackListArgs invokes an authenticated command, used by test cases that
-// don't care which authenticated command runs.
-var stackListArgs = []string{"scts", "stack", "list"}
-
 // TestConfigAndAuthLoading covers config/auth loading and precedence
 // behavior end-to-end via Run(). configFile, if non-empty, is written at the
 // default config path before the invocation; noConfigFile skips even that
 // default path's directory, simulating no config file existing anywhere.
 func TestConfigAndAuthLoading(t *testing.T) {
 	const secret = "super-secret-token-value"
+
+	// stackListArgs invokes an authenticated command, used by test cases
+	// that don't care which authenticated command runs.
+	stackListArgs := []string{"scts", "stack", "list"}
+
+	missingPath := filepath.Join(t.TempDir(), "does-not-exist.json")
 
 	tests := []struct {
 		name               string
@@ -272,7 +270,7 @@ func TestConfigAndAuthLoading(t *testing.T) {
 		args               []string
 		wantCode           int
 		wantStderrContains string
-		wantSecret         string
+		outputNotContains  string
 	}{
 		{
 			name:               "missing token fails authenticated command",
@@ -293,6 +291,10 @@ func TestConfigAndAuthLoading(t *testing.T) {
 			env:        []envVar{{key: "SCTS_TOKEN", value: "env-token"}},
 			args:       stackListArgs,
 			wantCode:   0,
+			// TODO: this only asserts that resolution succeeds (some token
+			// is present), not that env-token specifically was the one
+			// used, since stack list doesn't call the SCTS API yet. Update
+			// once we have a mock SCTS API to assert against.
 		},
 		{
 			name:       "token from config file",
@@ -310,14 +312,14 @@ func TestConfigAndAuthLoading(t *testing.T) {
 		{
 			name:               "missing config file at explicit flag path fails run",
 			noConfigFile:       true,
-			args:               []string{"scts", "--config", missingPathPlaceholder, "stack", "list"},
+			args:               []string{"scts", "--config", missingPath, "stack", "list"},
 			wantCode:           1,
 			wantStderrContains: "config file not found",
 		},
 		{
 			name:               "missing config file at explicit env path fails run",
 			noConfigFile:       true,
-			env:                []envVar{{key: "SCTS_CONFIG", value: missingPathPlaceholder}},
+			env:                []envVar{{key: "SCTS_CONFIG", value: missingPath}},
 			args:               stackListArgs,
 			wantCode:           1,
 			wantStderrContains: "config file not found",
@@ -349,9 +351,9 @@ func TestConfigAndAuthLoading(t *testing.T) {
 			// Trigger an unrelated failure (invalid output format) after
 			// config/auth loading, to ensure the token never leaks into any
 			// output path.
-			args:       []string{"scts", "--output", "foobar", "stack", "list"},
-			wantCode:   1,
-			wantSecret: secret,
+			args:              []string{"scts", "--output", "foobar", "stack", "list"},
+			wantCode:          1,
+			outputNotContains: secret,
 		},
 	}
 
@@ -364,30 +366,19 @@ func TestConfigAndAuthLoading(t *testing.T) {
 				writeConfigFile(t, tt.configFile)
 			}
 
-			missingPath := filepath.Join(t.TempDir(), "does-not-exist.json")
-			args := make([]string, len(tt.args))
-			for i, a := range tt.args {
-				if a == missingPathPlaceholder {
-					a = missingPath
-				}
-				args[i] = a
-			}
 			for _, e := range tt.env {
-				if e.value == missingPathPlaceholder {
-					e.value = missingPath
-				}
 				t.Setenv(e.key, e.value)
 			}
 
 			var stdout, stderr bytes.Buffer
-			code := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+			code := Run(t.Context(), "test-version", tt.args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
 			if code != tt.wantCode {
 				t.Errorf("Run() = %v; want = %v; stderr = %q", code, tt.wantCode, stderr.String())
 			}
 			if tt.wantStderrContains != "" && !strings.Contains(stderr.String(), tt.wantStderrContains) {
 				t.Errorf("stderr.String() = %q; want to contain %q", stderr.String(), tt.wantStderrContains)
 			}
-			if tt.wantSecret != "" && (strings.Contains(stdout.String(), tt.wantSecret) || strings.Contains(stderr.String(), tt.wantSecret)) {
+			if tt.outputNotContains != "" && (strings.Contains(stdout.String(), tt.outputNotContains) || strings.Contains(stderr.String(), tt.outputNotContains)) {
 				t.Errorf("output leaked secret value: stdout = %q, stderr = %q", stdout.String(), stderr.String())
 			}
 		})

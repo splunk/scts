@@ -2,7 +2,6 @@ package scts
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,9 +47,6 @@ type fileAuthConfig struct {
 func loadFileConfig(path string) (fileConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return fileConfig{}, err
-		}
 		return fileConfig{}, fmt.Errorf("reading config file %s: %w", path, err)
 	}
 

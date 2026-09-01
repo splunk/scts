@@ -1,0 +1,6 @@
+SCTS_TIMEOUT=3601 scts stack list
+-- stdout --
+-- stderr --
+could not parse "3601" as int value from environment variable "SCTS_TIMEOUT" for flag timeout: invalid timeout: 3601: must be between 0 and 3600
+-- exit-code --
+1
