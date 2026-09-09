@@ -1,0 +1,7 @@
+scts stack create -invalidarg -output=json
+scts stack create -output=json -invalidarg
+-- stdout --
+-- stderr --
+flag provided but not defined: -invalidarg
+-- exit-code --
+1
