@@ -22,9 +22,11 @@ COMMANDS:
 GLOBAL OPTIONS:
    --version        print the SCTS CLI version
    --config string  SCTS global configuration file (default: /home/user/.config/scts/scts.json) [$SCTS_CONFIG]
-   --output string  output format: [text json] (default: text) [$SCTS_OUTPUT]
-   --timeout int    request timeout in seconds, 0-3600; 0 means no timeout (default: 30) [$SCTS_TIMEOUT]
-   --help, -h       show help
+   --output string  output format: [text json]
+      JSON output is backward-compatible and intended for programmatic use.
+      Text output is intended for human use and the format may change over time. (default: text) [$SCTS_OUTPUT]
+   --timeout int  request timeout in seconds, 0-3600; 0 means no timeout (default: 30) [$SCTS_TIMEOUT]
+   --help, -h     show help
 -- stderr --
 -- exit-code --
 0

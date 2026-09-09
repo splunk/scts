@@ -96,8 +96,10 @@ func Run(
 				Destination: &sctsCLI.configPath,
 			},
 			&cli.StringFlag{
-				Name:        "output",
-				Usage:       fmt.Sprintf("output format: %v", outputFormats),
+				Name: "output",
+				Usage: fmt.Sprintf("output format: %v\n", outputFormats) +
+					"JSON output is backward-compatible and intended for programmatic use.\n" +
+					"Text output is intended for human use and the format may change over time.",
 				Sources:     cli.EnvVars("SCTS_OUTPUT"),
 				DefaultText: string(sctsCLI.outputFormat),
 				Value:       string(sctsCLI.outputFormat),
