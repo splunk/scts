@@ -199,7 +199,7 @@ func Run(
 							if c.Args().Len() != 0 {
 								return fmt.Errorf("unexpected argument: %v", c.Args().First())
 							}
-							return sctsCLI.getVersions()
+							return wrapInCommandError(sctsCLI.getVersions())
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -232,7 +232,7 @@ func Run(
 							if c.Args().Len() != 0 {
 								return fmt.Errorf("unexpected argument: %v", c.Args().First())
 							}
-							return sctsCLI.createStack(flags.wait, flags.splunkVersion)
+							return wrapInCommandError(sctsCLI.createStack(flags.wait, flags.splunkVersion))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -270,7 +270,7 @@ func Run(
 								return fmt.Errorf("missing stack-id argument")
 							}
 
-							return sctsCLI.deleteStack(cmdArgs.id, flags.wait, !flags.yes)
+							return wrapInCommandError(sctsCLI.deleteStack(cmdArgs.id, flags.wait, !flags.yes))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -284,7 +284,7 @@ func Run(
 							if c.Args().Len() != 0 {
 								return fmt.Errorf("unexpected argument: %v", c.Args().First())
 							}
-							return sctsCLI.listStacks()
+							return wrapInCommandError(sctsCLI.listStacks())
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -310,7 +310,7 @@ func Run(
 								return fmt.Errorf("missing stack-id argument")
 							}
 
-							return sctsCLI.getStack(cmdArgs.id)
+							return wrapInCommandError(sctsCLI.getStack(cmdArgs.id))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -326,7 +326,7 @@ func Run(
 					if c.Args().Len() != 0 {
 						return fmt.Errorf("unexpected argument: %v", c.Args().First())
 					}
-					return sctsCLI.login()
+					return wrapInCommandError(sctsCLI.login())
 				},
 				OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 					return err
@@ -336,7 +336,7 @@ func Run(
 	}
 
 	if err := cmd.Run(ctx, args); err != nil {
-		_, _ = fmt.Fprintf(stderr, "%v\n", err)
+		_ = writeError(stderr, sctsCLI.outputFormat, err)
 		return 1
 	}
 

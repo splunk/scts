@@ -3,6 +3,7 @@ package scts
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -141,4 +142,66 @@ func (s stackListResult) MarshalJSONTo(e *jsontext.Encoder) error {
 	return json.MarshalEncode(e, struct {
 		Stacks []stackSummary `json:"stacks"`
 	}{[]stackSummary(s)})
+}
+
+type commandError struct {
+	err error
+}
+
+func (c commandError) Error() string { return c.err.Error() }
+
+func (c commandError) Unwrap() error { return c.err }
+
+func wrapInCommandError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return commandError{err}
+}
+
+// writeError writes error to out encoded in format.
+func writeError(out io.Writer, format outputFormat, err error) error {
+	if _, ok := errors.AsType[commandError](err); !ok {
+		// CLI parsing error. We can't trust the format parameter,
+		// since urfave/cli stops on first error, e.g.:
+		//
+		//	scts stack create --invalidarg -output=json
+		//
+		// will not populate the format to json, since --invalidarg parsing failed, but:
+		//
+		//	scts stack create -output=json --invalidarg
+		//
+		// would have set the format to json. To make the behaviour consistent,
+		// we always return the error in text mode for CLI argument parsing errors.
+		// This shouldn't be a problem in practice, since parsing errors are primarily
+		// intended to be read and acted on by the user rather than consumed programmatically.
+		format = outputFormatText
+	}
+
+	switch format {
+	case outputFormatJSON:
+		type Error struct {
+			Message string `json:"message"`
+		}
+		error := struct {
+			Error Error `json:"error"`
+		}{
+			Error{Message: err.Error()},
+		}
+		err := json.MarshalWrite(out, error, jsonOpts)
+		if err != nil {
+			return fmt.Errorf("writing JSON object: %v", err)
+		}
+		if _, err := out.Write([]byte("\n")); err != nil {
+			return fmt.Errorf("writing JSON object: %w", err)
+		}
+	case outputFormatText:
+		_, err := fmt.Fprintf(out, "%v\n", err.Error())
+		if err != nil {
+			return fmt.Errorf("writing text result: %w", err)
+		}
+	default:
+		panic("unreachable")
+	}
+	return nil
 }
