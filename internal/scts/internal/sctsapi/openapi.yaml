@@ -1,0 +1,375 @@
+# Vendored copy of scts-api's api/specs/v1.yaml, the source of truth for the
+# SCTS service API contract. Update this file when that spec changes, then
+# regenerate with `go generate ./...`.
+openapi: '3.0.0'
+info:
+  title: Scts Api API
+  version: v1.0
+paths:
+  /v1/stacks:
+    post:
+      description: Create a new stack.
+      operationId: createStack
+      requestBody:
+        required: true
+        $ref: "#/components/requestBodies/CreateStackRequestBody"
+      security:
+        - BearerAuth: []
+      tags:
+        - stacks
+      responses:
+        202:
+          description: Stack creation accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StackSummary"
+        400:
+          description: Invalid request payload (e.g. unrecognised splunkVersion).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        401:
+          description: The user isn't authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        # TODO(DVPL-13295): remove 403 once we remove whitelist for GA.
+        403:
+          description: The operation isn't authorized.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        409:
+          description: Stack limit reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        500:
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+
+    get:
+      description: List active stacks for the authenticated user.
+      operationId: listStacks
+      security:
+        - BearerAuth: []
+      tags:
+        - stacks
+      responses:
+        200:
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StackListResponse"
+        401:
+          description: The user isn't authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        # TODO(DVPL-13295): remove 403 once we remove whitelist for GA.
+        403:
+          description: The operation isn't authorized.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        500:
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+
+  /v1/stacks/versions:
+    get:
+      description: List available Splunk versions for stack creation.
+      operationId: listStackVersions
+      security:
+        - BearerAuth: []
+      tags:
+        - stacks
+      responses:
+        200:
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StackVersionsResponse"
+        401:
+          description: The user isn't authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        # TODO(DVPL-13295): remove 403 once we remove whitelist for GA.
+        403:
+          description: The operation isn't authorized.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        500:
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+
+  /v1/stacks/{stackId}:
+    parameters:
+      - $ref: "#/components/parameters/StackId"
+
+    get:
+      description: Get full details of a single stack.
+      operationId: getStack
+      security:
+        - BearerAuth: []
+      tags:
+        - stacks
+      responses:
+        200:
+          description: Success.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StackDetail"
+        401:
+          description: The user isn't authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        # TODO(DVPL-13295): remove 403 once we remove whitelist for GA.
+        403:
+          description: The operation isn't authorized.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        404:
+          description: Stack not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        500:
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+
+    delete:
+      description: Delete a stack.
+      operationId: deleteStack
+      security:
+        - BearerAuth: []
+      tags:
+        - stacks
+      responses:
+        204:
+          description: Stack successfully removed.
+        401:
+          description: The user isn't authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        # TODO(DVPL-13295): remove 403 once we remove whitelist for GA.
+        403:
+          description: The operation isn't authorized.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        404:
+          description: Stack not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+        500:
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceError"
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Bearer token authentication — userId is derived from the token.
+
+  parameters:
+    StackId:
+      name: stackId
+      description: The stack identifier.
+      in: path
+      required: true
+      schema:
+        type: string
+
+  requestBodies:
+    CreateStackRequestBody:
+      description: Parameters for stack creation. Pass an empty object to use the default latest released version.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/CreateStackRequest"
+
+  schemas:
+    CreateStackRequest:
+      type: object
+      properties:
+        splunkVersion:
+          description: Splunk version to provision.
+          type: string
+
+    StackListResponse:
+      type: object
+      required:
+        - stacks
+      properties:
+        stacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/StackSummary"
+
+    StackSummary:
+      type: object
+      required:
+        - id
+        - name
+        - state
+        - createdAt
+        - terminationDate
+        - splunkVersion
+      properties:
+        id:
+          description: Unique stack identifier.
+          type: string
+        name:
+          description: Stack name.
+          type: string
+        state:
+          $ref: "#/components/schemas/StackState"
+        createdAt:
+          description: ISO-8601 timestamp of stack creation.
+          type: string
+          format: date-time
+        terminationDate:
+          description: ISO-8601 timestamp when the stack will be terminated.
+          type: string
+          format: date-time
+        splunkVersion:
+          description: Splunk version running on the stack.
+          type: string
+
+    StackDetail:
+      type: object
+      required:
+        - id
+        - name
+        - state
+        - createdAt
+        - terminationDate
+        - splunkVersion
+      properties:
+        id:
+          description: Unique stack identifier.
+          type: string
+        name:
+          description: Stack name.
+          type: string
+        state:
+          $ref: "#/components/schemas/StackState"
+        createdAt:
+          description: ISO-8601 timestamp of stack creation.
+          type: string
+          format: date-time
+        terminationDate:
+          description: ISO-8601 timestamp when the stack will be terminated.
+          type: string
+          format: date-time
+        splunkVersion:
+          description: Splunk version running on the stack.
+          type: string
+        stackAccessDetails:
+          $ref: "#/components/schemas/StackAccessDetails"
+
+    StackState:
+      type: string
+      enum:
+        - CREATING
+        - RUNNING
+        - STOPPING
+        - ERROR
+
+    StackAccessDetails:
+      type: object
+      required:
+        - url
+        - username
+        - password
+      properties:
+        url:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+
+    SplunkVersion:
+      type: object
+      required:
+        - buildVersion
+        - releaseName
+        - status
+      properties:
+        buildVersion:
+          description: Splunk build version string.
+          type: string
+        releaseName:
+          description: Release codename (e.g. Uno, Twix).
+          type: string
+        status:
+          description: Release status.
+          type: string
+          enum:
+            - released
+            - unreleased
+
+    StackVersionsResponse:
+      type: object
+      required:
+        - versions
+      properties:
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SplunkVersion"
+
+    ServiceError:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          description: Service error code
+        message:
+          type: string
+          description: Human readable error message
