@@ -59,22 +59,22 @@ func (e StackState) Valid() bool {
 	}
 }
 
-// CreateStackRequest defines model for CreateStackRequest.
+// CreateStackRequest Example: {}
 type CreateStackRequest struct {
-	// SplunkVersion Splunk version to provision.
+	// SplunkVersion Splunk build version to provision. Omit this field to use the default latest released version.
 	SplunkVersion *string `json:"splunkVersion,omitempty"`
 }
 
 // ServiceError defines model for ServiceError.
 type ServiceError struct {
-	// Code Service error code
+	// Code Machine-readable service error code. The set of codes is extensible; clients must handle unknown values.
 	Code string `json:"code"`
 
 	// Message Human readable error message
 	Message string `json:"message"`
 }
 
-// SplunkVersion defines model for SplunkVersion.
+// SplunkVersion Example: {"buildVersion":"10.0.0","releaseName":"Example","status":"released"}
 type SplunkVersion struct {
 	// BuildVersion Splunk build version string.
 	BuildVersion string `json:"buildVersion"`
@@ -89,14 +89,19 @@ type SplunkVersion struct {
 // SplunkVersionStatus Release status.
 type SplunkVersionStatus string
 
-// StackAccessDetails defines model for StackAccessDetails.
+// StackAccessDetails Example: {"password":"generated-password","url":"https://scts-example.splunkcloud.com","username":"admin"}
 type StackAccessDetails struct {
+	// Password Password for Splunk web.
 	Password string `json:"password"`
-	Url      string `json:"url"`
+
+	// Url Splunk web URL for the stack.
+	Url string `json:"url"`
+
+	// Username Username for Splunk web.
 	Username string `json:"username"`
 }
 
-// StackDetail defines model for StackDetail.
+// StackDetail Example: {"createdAt":"2026-09-03T12:00:00Z","id":"scts-stack-123","name":"scts-example","splunkVersion":"10.0.0","stackAccessDetails":{"password":"generated-password","url":"https://scts-example.splunkcloud.com","username":"admin"},"state":"RUNNING","terminationDate":"2026-09-10T12:00:00Z"}
 type StackDetail struct {
 	// CreatedAt ISO-8601 timestamp of stack creation.
 	CreatedAt time.Time `json:"createdAt"`
@@ -108,7 +113,9 @@ type StackDetail struct {
 	Name string `json:"name"`
 
 	// SplunkVersion Splunk version running on the stack.
-	SplunkVersion      string              `json:"splunkVersion"`
+	SplunkVersion string `json:"splunkVersion"`
+
+	// StackAccessDetails Example: {"password":"generated-password","url":"https://scts-example.splunkcloud.com","username":"admin"}
 	StackAccessDetails *StackAccessDetails `json:"stackAccessDetails,omitempty"`
 	State              StackState          `json:"state"`
 
@@ -116,7 +123,7 @@ type StackDetail struct {
 	TerminationDate time.Time `json:"terminationDate"`
 }
 
-// StackListResponse defines model for StackListResponse.
+// StackListResponse Example: {"stacks":[{"createdAt":"2026-09-03T12:00:00Z","id":"scts-stack-123","name":"scts-example","splunkVersion":"10.0.0","state":"RUNNING","terminationDate":"2026-09-10T12:00:00Z"}]}
 type StackListResponse struct {
 	Stacks []StackSummary `json:"stacks"`
 }
@@ -124,7 +131,7 @@ type StackListResponse struct {
 // StackState defines model for StackState.
 type StackState string
 
-// StackSummary defines model for StackSummary.
+// StackSummary Example: {"createdAt":"2026-09-03T12:00:00Z","id":"scts-stack-123","name":"scts-example","splunkVersion":"10.0.0","state":"CREATING","terminationDate":"2026-09-10T12:00:00Z"}
 type StackSummary struct {
 	// CreatedAt ISO-8601 timestamp of stack creation.
 	CreatedAt time.Time `json:"createdAt"`
@@ -143,7 +150,7 @@ type StackSummary struct {
 	TerminationDate time.Time `json:"terminationDate"`
 }
 
-// StackVersionsResponse defines model for StackVersionsResponse.
+// StackVersionsResponse Example: {"versions":[{"buildVersion":"10.0.0","releaseName":"Example","status":"released"}]}
 type StackVersionsResponse struct {
 	Versions []SplunkVersion `json:"versions"`
 }
@@ -151,7 +158,25 @@ type StackVersionsResponse struct {
 // StackId defines model for StackId.
 type StackId = string
 
-// CreateStackRequestBody defines model for CreateStackRequestBody.
+// BadRequest defines model for BadRequest.
+type BadRequest = ServiceError
+
+// Conflict defines model for Conflict.
+type Conflict = ServiceError
+
+// Forbidden defines model for Forbidden.
+type Forbidden = ServiceError
+
+// InternalServerError defines model for InternalServerError.
+type InternalServerError = ServiceError
+
+// NotFound defines model for NotFound.
+type NotFound = ServiceError
+
+// Unauthorized defines model for Unauthorized.
+type Unauthorized = ServiceError
+
+// CreateStackRequestBody Example: {}
 type CreateStackRequestBody = CreateStackRequest
 
 // CreateStackJSONRequestBody defines body for CreateStack for application/json ContentType.
@@ -231,42 +256,58 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
-	// ListStacks performs a GET /v1/stacks (the `ListStacks` operationId) request.
+	// ListStacks List stacks
 	//
-	// List active stacks for the authenticated user.
+	// List active stacks owned by the authenticated user.
+	//
+	// Corresponds with GET /v1/stacks (the `ListStacks` operationId).
 	ListStacks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// CreateStackWithBody performs a POST /v1/stacks (the `CreateStack` operationId) request,
-	// with any type of body and a specified content type.
+	// CreateStackWithBody Create stack
 	//
-	// Create a new stack.
+	// Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /v1/stacks (the `CreateStack` operationId).
 	CreateStackWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// CreateStack performs a POST /v1/stacks (the `CreateStack` operationId) request.
+	// CreateStack Create stack
+	//
+	// Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.
+	//
 	// Takes a body of the `application/json` content type.
 	//
-	// Create a new stack.
+	// Corresponds with POST /v1/stacks (the `CreateStack` operationId).
 	CreateStack(ctx context.Context, body CreateStackJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListStackVersions performs a GET /v1/stacks/versions (the `ListStackVersions` operationId) request.
+	// ListStackVersions List stack versions
 	//
 	// List available Splunk versions for stack creation.
+	//
+	// Corresponds with GET /v1/stacks/versions (the `ListStackVersions` operationId).
 	ListStackVersions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// DeleteStack performs a DELETE /v1/stacks/{stackId} (the `DeleteStack` operationId) request.
+	// DeleteStack Delete stack
 	//
-	// Delete a stack.
+	// Delete a stack owned by the authenticated user.
+	//
+	// Corresponds with DELETE /v1/stacks/{stackId} (the `DeleteStack` operationId).
 	DeleteStack(ctx context.Context, stackId StackId, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetStack performs a GET /v1/stacks/{stackId} (the `GetStack` operationId) request.
+	// GetStack Get stack
 	//
-	// Get full details of a single stack.
+	// Retrieve state, lifecycle timestamps, version, and access details for a stack owned by the authenticated user.
+	//
+	// Corresponds with GET /v1/stacks/{stackId} (the `GetStack` operationId).
 	GetStack(ctx context.Context, stackId StackId, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
-// ListStacks performs a GET /v1/stacks (the `ListStacks` operationId) request.
+// ListStacks List stacks
 //
-// List active stacks for the authenticated user.
+// List active stacks owned by the authenticated user.
+//
+// Corresponds with GET /v1/stacks (the `ListStacks` operationId).
 func (c *Client) ListStacks(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListStacksRequest(c.Server)
 	if err != nil {
@@ -279,10 +320,13 @@ func (c *Client) ListStacks(ctx context.Context, reqEditors ...RequestEditorFn) 
 	return c.Client.Do(req)
 }
 
-// CreateStackWithBody performs a POST /v1/stacks (the `CreateStack` operationId) request,
-// with any type of body and a specified content type.
+// CreateStackWithBody Create stack
 //
-// Create a new stack.
+// Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /v1/stacks (the `CreateStack` operationId).
 func (c *Client) CreateStackWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateStackRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -295,10 +339,13 @@ func (c *Client) CreateStackWithBody(ctx context.Context, contentType string, bo
 	return c.Client.Do(req)
 }
 
-// CreateStack performs a POST /v1/stacks (the `CreateStack` operationId) request.
+// CreateStack Create stack
+//
+// Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.
+//
 // Takes a body of the `application/json` content type.
 //
-// Create a new stack.
+// Corresponds with POST /v1/stacks (the `CreateStack` operationId).
 func (c *Client) CreateStack(ctx context.Context, body CreateStackJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateStackRequest(c.Server, body)
 	if err != nil {
@@ -311,9 +358,11 @@ func (c *Client) CreateStack(ctx context.Context, body CreateStackJSONRequestBod
 	return c.Client.Do(req)
 }
 
-// ListStackVersions performs a GET /v1/stacks/versions (the `ListStackVersions` operationId) request.
+// ListStackVersions List stack versions
 //
 // List available Splunk versions for stack creation.
+//
+// Corresponds with GET /v1/stacks/versions (the `ListStackVersions` operationId).
 func (c *Client) ListStackVersions(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListStackVersionsRequest(c.Server)
 	if err != nil {
@@ -326,9 +375,11 @@ func (c *Client) ListStackVersions(ctx context.Context, reqEditors ...RequestEdi
 	return c.Client.Do(req)
 }
 
-// DeleteStack performs a DELETE /v1/stacks/{stackId} (the `DeleteStack` operationId) request.
+// DeleteStack Delete stack
 //
-// Delete a stack.
+// Delete a stack owned by the authenticated user.
+//
+// Corresponds with DELETE /v1/stacks/{stackId} (the `DeleteStack` operationId).
 func (c *Client) DeleteStack(ctx context.Context, stackId StackId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDeleteStackRequest(c.Server, stackId)
 	if err != nil {
@@ -341,9 +392,11 @@ func (c *Client) DeleteStack(ctx context.Context, stackId StackId, reqEditors ..
 	return c.Client.Do(req)
 }
 
-// GetStack performs a GET /v1/stacks/{stackId} (the `GetStack` operationId) request.
+// GetStack Get stack
 //
-// Get full details of a single stack.
+// Retrieve state, lifecycle timestamps, version, and access details for a stack owned by the authenticated user.
+//
+// Corresponds with GET /v1/stacks/{stackId} (the `GetStack` operationId).
 func (c *Client) GetStack(ctx context.Context, stackId StackId, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetStackRequest(c.Server, stackId)
 	if err != nil {
@@ -562,46 +615,58 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
-	// ListStacksWithResponse performs a GET /v1/stacks (the `ListStacks` operationId) request.
+	// ListStacksWithResponse List stacks
 	//
-	// List active stacks for the authenticated user.
+	// List active stacks owned by the authenticated user.
 	//
 	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v1/stacks (the `ListStacks` operationId).
 	ListStacksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListStacksResponse, error)
 
-	// CreateStackWithBodyWithResponse performs a POST /v1/stacks (the `CreateStack` operationId) request,
-	// with any type of body and a specified content type.
+	// CreateStackWithBodyWithResponse Create stack
 	//
-	// Create a new stack.
+	// Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.
 	//
-	// Returns a wrapper object for the known response body format(s).
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /v1/stacks (the `CreateStack` operationId).
 	CreateStackWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateStackResponse, error)
 
-	// CreateStackWithResponse performs a POST /v1/stacks (the `CreateStack` operationId) request.
+	// CreateStackWithResponse Create stack
+	//
+	// Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.
+	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Create a new stack.
+	// Corresponds with POST /v1/stacks (the `CreateStack` operationId).
 	CreateStackWithResponse(ctx context.Context, body CreateStackJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateStackResponse, error)
 
-	// ListStackVersionsWithResponse performs a GET /v1/stacks/versions (the `ListStackVersions` operationId) request.
+	// ListStackVersionsWithResponse List stack versions
 	//
 	// List available Splunk versions for stack creation.
 	//
 	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v1/stacks/versions (the `ListStackVersions` operationId).
 	ListStackVersionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListStackVersionsResponse, error)
 
-	// DeleteStackWithResponse performs a DELETE /v1/stacks/{stackId} (the `DeleteStack` operationId) request.
+	// DeleteStackWithResponse Delete stack
 	//
-	// Delete a stack.
+	// Delete a stack owned by the authenticated user.
 	//
 	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v1/stacks/{stackId} (the `DeleteStack` operationId).
 	DeleteStackWithResponse(ctx context.Context, stackId StackId, reqEditors ...RequestEditorFn) (*DeleteStackResponse, error)
 
-	// GetStackWithResponse performs a GET /v1/stacks/{stackId} (the `GetStack` operationId) request.
+	// GetStackWithResponse Get stack
 	//
-	// Get full details of a single stack.
+	// Retrieve state, lifecycle timestamps, version, and access details for a stack owned by the authenticated user.
 	//
 	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /v1/stacks/{stackId} (the `GetStack` operationId).
 	GetStackWithResponse(ctx context.Context, stackId StackId, reqEditors ...RequestEditorFn) (*GetStackResponse, error)
 }
 
@@ -611,11 +676,11 @@ type ListStacksResponse struct {
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *StackListResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *ServiceError
+	JSON401 *Unauthorized
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ServiceError
+	JSON403 *Forbidden
 	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *ServiceError
+	JSON500 *InternalServerError
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -624,17 +689,17 @@ func (r ListStacksResponse) GetJSON200() *StackListResponse {
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r ListStacksResponse) GetJSON401() *ServiceError {
+func (r ListStacksResponse) GetJSON401() *Unauthorized {
 	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ListStacksResponse) GetJSON403() *ServiceError {
+func (r ListStacksResponse) GetJSON403() *Forbidden {
 	return r.JSON403
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r ListStacksResponse) GetJSON500() *ServiceError {
+func (r ListStacksResponse) GetJSON500() *InternalServerError {
 	return r.JSON500
 }
 
@@ -673,15 +738,15 @@ type CreateStackResponse struct {
 	// JSON202 the response for an HTTP 202 `application/json` response
 	JSON202 *StackSummary
 	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *ServiceError
+	JSON400 *BadRequest
 	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *ServiceError
+	JSON401 *Unauthorized
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ServiceError
+	JSON403 *Forbidden
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *ServiceError
+	JSON409 *Conflict
 	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *ServiceError
+	JSON500 *InternalServerError
 }
 
 // GetJSON202 returns the response for an HTTP 202 `application/json` response
@@ -690,27 +755,27 @@ func (r CreateStackResponse) GetJSON202() *StackSummary {
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r CreateStackResponse) GetJSON400() *ServiceError {
+func (r CreateStackResponse) GetJSON400() *BadRequest {
 	return r.JSON400
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r CreateStackResponse) GetJSON401() *ServiceError {
+func (r CreateStackResponse) GetJSON401() *Unauthorized {
 	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r CreateStackResponse) GetJSON403() *ServiceError {
+func (r CreateStackResponse) GetJSON403() *Forbidden {
 	return r.JSON403
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r CreateStackResponse) GetJSON409() *ServiceError {
+func (r CreateStackResponse) GetJSON409() *Conflict {
 	return r.JSON409
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r CreateStackResponse) GetJSON500() *ServiceError {
+func (r CreateStackResponse) GetJSON500() *InternalServerError {
 	return r.JSON500
 }
 
@@ -749,11 +814,11 @@ type ListStackVersionsResponse struct {
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *StackVersionsResponse
 	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *ServiceError
+	JSON401 *Unauthorized
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ServiceError
+	JSON403 *Forbidden
 	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *ServiceError
+	JSON500 *InternalServerError
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -762,17 +827,17 @@ func (r ListStackVersionsResponse) GetJSON200() *StackVersionsResponse {
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r ListStackVersionsResponse) GetJSON401() *ServiceError {
+func (r ListStackVersionsResponse) GetJSON401() *Unauthorized {
 	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r ListStackVersionsResponse) GetJSON403() *ServiceError {
+func (r ListStackVersionsResponse) GetJSON403() *Forbidden {
 	return r.JSON403
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r ListStackVersionsResponse) GetJSON500() *ServiceError {
+func (r ListStackVersionsResponse) GetJSON500() *InternalServerError {
 	return r.JSON500
 }
 
@@ -809,32 +874,32 @@ type DeleteStackResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *ServiceError
+	JSON401 *Unauthorized
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ServiceError
+	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *ServiceError
+	JSON404 *NotFound
 	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *ServiceError
+	JSON500 *InternalServerError
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r DeleteStackResponse) GetJSON401() *ServiceError {
+func (r DeleteStackResponse) GetJSON401() *Unauthorized {
 	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r DeleteStackResponse) GetJSON403() *ServiceError {
+func (r DeleteStackResponse) GetJSON403() *Forbidden {
 	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r DeleteStackResponse) GetJSON404() *ServiceError {
+func (r DeleteStackResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r DeleteStackResponse) GetJSON500() *ServiceError {
+func (r DeleteStackResponse) GetJSON500() *InternalServerError {
 	return r.JSON500
 }
 
@@ -873,13 +938,13 @@ type GetStackResponse struct {
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *StackDetail
 	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *ServiceError
+	JSON401 *Unauthorized
 	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *ServiceError
+	JSON403 *Forbidden
 	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *ServiceError
+	JSON404 *NotFound
 	// JSON500 the response for an HTTP 500 `application/json` response
-	JSON500 *ServiceError
+	JSON500 *InternalServerError
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -888,22 +953,22 @@ func (r GetStackResponse) GetJSON200() *StackDetail {
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r GetStackResponse) GetJSON401() *ServiceError {
+func (r GetStackResponse) GetJSON401() *Unauthorized {
 	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r GetStackResponse) GetJSON403() *ServiceError {
+func (r GetStackResponse) GetJSON403() *Forbidden {
 	return r.JSON403
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetStackResponse) GetJSON404() *ServiceError {
+func (r GetStackResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
 // GetJSON500 returns the response for an HTTP 500 `application/json` response
-func (r GetStackResponse) GetJSON500() *ServiceError {
+func (r GetStackResponse) GetJSON500() *InternalServerError {
 	return r.JSON500
 }
 
@@ -936,11 +1001,13 @@ func (r GetStackResponse) ContentType() string {
 	return ""
 }
 
-// ListStacksWithResponse performs a GET /v1/stacks (the `ListStacks` operationId) request.
+// ListStacksWithResponse List stacks
 //
-// List active stacks for the authenticated user.
+// List active stacks owned by the authenticated user.
 //
 // Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v1/stacks (the `ListStacks` operationId).
 func (c *ClientWithResponses) ListStacksWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListStacksResponse, error) {
 	rsp, err := c.ListStacks(ctx, reqEditors...)
 	if err != nil {
@@ -949,12 +1016,13 @@ func (c *ClientWithResponses) ListStacksWithResponse(ctx context.Context, reqEdi
 	return ParseListStacksResponse(rsp)
 }
 
-// CreateStackWithBodyWithResponse performs a POST /v1/stacks (the `CreateStack` operationId) request,
-// with any type of body and a specified content type.
+// CreateStackWithBodyWithResponse Create stack
 //
-// Create a new stack.
+// Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.
 //
-// Returns a wrapper object for the known response body format(s).
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /v1/stacks (the `CreateStack` operationId).
 func (c *ClientWithResponses) CreateStackWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateStackResponse, error) {
 	rsp, err := c.CreateStackWithBody(ctx, contentType, body, reqEditors...)
 	if err != nil {
@@ -963,10 +1031,13 @@ func (c *ClientWithResponses) CreateStackWithBodyWithResponse(ctx context.Contex
 	return ParseCreateStackResponse(rsp)
 }
 
-// CreateStackWithResponse performs a POST /v1/stacks (the `CreateStack` operationId) request.
+// CreateStackWithResponse Create stack
+//
+// Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.
+//
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Create a new stack.
+// Corresponds with POST /v1/stacks (the `CreateStack` operationId).
 func (c *ClientWithResponses) CreateStackWithResponse(ctx context.Context, body CreateStackJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateStackResponse, error) {
 	rsp, err := c.CreateStack(ctx, body, reqEditors...)
 	if err != nil {
@@ -975,11 +1046,13 @@ func (c *ClientWithResponses) CreateStackWithResponse(ctx context.Context, body 
 	return ParseCreateStackResponse(rsp)
 }
 
-// ListStackVersionsWithResponse performs a GET /v1/stacks/versions (the `ListStackVersions` operationId) request.
+// ListStackVersionsWithResponse List stack versions
 //
 // List available Splunk versions for stack creation.
 //
 // Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v1/stacks/versions (the `ListStackVersions` operationId).
 func (c *ClientWithResponses) ListStackVersionsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListStackVersionsResponse, error) {
 	rsp, err := c.ListStackVersions(ctx, reqEditors...)
 	if err != nil {
@@ -988,11 +1061,13 @@ func (c *ClientWithResponses) ListStackVersionsWithResponse(ctx context.Context,
 	return ParseListStackVersionsResponse(rsp)
 }
 
-// DeleteStackWithResponse performs a DELETE /v1/stacks/{stackId} (the `DeleteStack` operationId) request.
+// DeleteStackWithResponse Delete stack
 //
-// Delete a stack.
+// Delete a stack owned by the authenticated user.
 //
 // Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v1/stacks/{stackId} (the `DeleteStack` operationId).
 func (c *ClientWithResponses) DeleteStackWithResponse(ctx context.Context, stackId StackId, reqEditors ...RequestEditorFn) (*DeleteStackResponse, error) {
 	rsp, err := c.DeleteStack(ctx, stackId, reqEditors...)
 	if err != nil {
@@ -1001,11 +1076,13 @@ func (c *ClientWithResponses) DeleteStackWithResponse(ctx context.Context, stack
 	return ParseDeleteStackResponse(rsp)
 }
 
-// GetStackWithResponse performs a GET /v1/stacks/{stackId} (the `GetStack` operationId) request.
+// GetStackWithResponse Get stack
 //
-// Get full details of a single stack.
+// Retrieve state, lifecycle timestamps, version, and access details for a stack owned by the authenticated user.
 //
 // Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /v1/stacks/{stackId} (the `GetStack` operationId).
 func (c *ClientWithResponses) GetStackWithResponse(ctx context.Context, stackId StackId, reqEditors ...RequestEditorFn) (*GetStackResponse, error) {
 	rsp, err := c.GetStack(ctx, stackId, reqEditors...)
 	if err != nil {
@@ -1036,21 +1113,21 @@ func ParseListStacksResponse(rsp *http.Response) (*ListStacksResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ServiceError
+		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ServiceError
+		var dest Forbidden
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ServiceError
+		var dest InternalServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -1083,35 +1160,35 @@ func ParseCreateStackResponse(rsp *http.Response) (*CreateStackResponse, error) 
 		response.JSON202 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest ServiceError
+		var dest BadRequest
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ServiceError
+		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ServiceError
+		var dest Forbidden
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest ServiceError
+		var dest Conflict
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ServiceError
+		var dest InternalServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -1144,21 +1221,21 @@ func ParseListStackVersionsResponse(rsp *http.Response) (*ListStackVersionsRespo
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ServiceError
+		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ServiceError
+		var dest Forbidden
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ServiceError
+		var dest InternalServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -1187,28 +1264,28 @@ func ParseDeleteStackResponse(rsp *http.Response) (*DeleteStackResponse, error) 
 		break // No content-type
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ServiceError
+		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ServiceError
+		var dest Forbidden
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ServiceError
+		var dest NotFound
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ServiceError
+		var dest InternalServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -1241,28 +1318,28 @@ func ParseGetStackResponse(rsp *http.Response) (*GetStackResponse, error) {
 		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest ServiceError
+		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest ServiceError
+		var dest Forbidden
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest ServiceError
+		var dest NotFound
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
-		var dest ServiceError
+		var dest InternalServerError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
