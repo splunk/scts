@@ -67,11 +67,16 @@ func Run(
 		id string
 	}{}
 
+	apiURL := defaultAPIURL
+	if v := os.Getenv("SCTS_API_URL"); v != "" {
+		apiURL = v
+	}
+
 	sctsCLI := sctsCLI{
 		configPath:   defaultConfigFile,
 		outputFormat: outputFormatText,
 		timeout:      defaultTimeoutSeconds,
-		apiURL:       os.Getenv("SCTS_API_URL"),
+		apiURL:       apiURL,
 		stdin:        stdin,
 		stdout:       stdout,
 		httpClient:   httpClient,
@@ -361,10 +366,6 @@ type sctsCLI struct {
 // apiClient builds an SCTS API client from the CLI's resolved config: auth
 // token, timeout, API base URL and underlying HTTP client.
 func (s *sctsCLI) apiClient() (*sctsapi.ClientWithResponses, error) {
-	if s.apiURL == "" {
-		return nil, fmt.Errorf("no API base URL configured; set SCTS_API_URL")
-	}
-
 	// Reuse the caller's Transport/CheckRedirect/Jar, but apply the resolved
 	// timeout on a copy so we don't mutate a shared *http.Client (e.g.
 	// http.DefaultClient).
