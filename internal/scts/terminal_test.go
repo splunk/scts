@@ -1,0 +1,120 @@
+package scts
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"testing"
+)
+
+type opType string
+
+const (
+	opTypeStdin  opType = "stdin"
+	opTypeStdout opType = "stdout"
+	opTypeStderr opType = "stderr"
+)
+
+type operation struct {
+	typ  opType
+	data string
+	err  error // honored when typ == [opTypeStdin].
+}
+
+func (o operation) String() string {
+	if o.err != nil {
+		return fmt.Sprintf("%v(%q, err=%v)", o.typ, o.data, o.err)
+	}
+	return fmt.Sprintf("%v(%q)", o.typ, o.data)
+}
+
+// testTerminal returns stdin, stdout and a stderr that assert reads and
+// writes happen in the exact order given by ops. Call end to verify
+// that all operations were consumed.
+func testTerminal(t *testing.T, ops []operation) (stdin io.Reader, stdout, stderr io.Writer, end func()) {
+	for _, op := range ops {
+		if op.typ != opTypeStdin && op.err != nil {
+			t.Fatalf("%v has err field set", op.typ)
+		}
+	}
+
+	stdin = &testTerminalReader{t, &ops}
+	stdout = &testTerminalWriter{t, opTypeStdout, &ops}
+	stderr = &testTerminalWriter{t, opTypeStderr, &ops}
+	end = func() {
+		if len(ops) != 0 {
+			t.Errorf("not all operations were consumed: %v", ops)
+		}
+	}
+	return
+}
+
+type testTerminalReader struct {
+	t   *testing.T
+	ops *[]operation
+}
+
+func (t *testTerminalReader) Read(buf []byte) (n int, err error) {
+	if testing.Verbose() {
+		defer func() {
+			t.t.Logf("testTerminal: %v", operation{opTypeStdin, string(buf[:n]), err})
+		}()
+	}
+
+	if len(*t.ops) == 0 {
+		t.t.Errorf("unexpected stdin read request: no more operations")
+		return 0, io.EOF
+	}
+	op := (*t.ops)[0]
+	if op.typ != opTypeStdin {
+		t.t.Errorf("got stdin read request, expected %v", op)
+		return 0, io.EOF
+	}
+	n = copy(buf, op.data)
+	op.data = op.data[n:]
+	if len(op.data) == 0 {
+		*t.ops = (*t.ops)[1:]
+		err = op.err
+	} else {
+		(*t.ops)[0] = op
+	}
+	return n, err
+}
+
+type testTerminalWriter struct {
+	t   *testing.T
+	typ opType
+	ops *[]operation
+}
+
+func (t *testTerminalWriter) Write(buf []byte) (int, error) {
+	if testing.Verbose() {
+		t.t.Logf("testTerminal: %v", operation{t.typ, string(buf), nil})
+	}
+
+	if len(*t.ops) == 0 {
+		t.t.Errorf("unexpected %v write: no more operations", operation{t.typ, string(buf), nil})
+		return 0, errors.New("unexpected write")
+	}
+	op := (*t.ops)[0]
+	if op.typ != t.typ {
+		t.t.Errorf("got %v; expected %v", operation{t.typ, string(buf), nil}, op)
+		return 0, errors.New("unexpected write")
+	}
+	if len(buf) > len(op.data) {
+		t.t.Errorf("got %v; expected %v", operation{t.typ, string(buf), nil}, op)
+		return 0, errors.New("unexpected write")
+	}
+	want := op.data[:len(buf)]
+	if want != string(buf) {
+		t.t.Errorf("got %v; expected %v", operation{t.typ, string(buf), nil}, op)
+		return 0, errors.New("unexpected write")
+	}
+	op.data = op.data[len(buf):]
+	if len(op.data) == 0 {
+		*t.ops = (*t.ops)[1:]
+	} else {
+		(*t.ops)[0] = op
+	}
+	return len(buf), nil
+}

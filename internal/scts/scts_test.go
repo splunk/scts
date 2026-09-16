@@ -5,6 +5,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -280,12 +282,6 @@ func TestConfigAndAuthLoading(t *testing.T) {
 			wantStderrContains: "no access token configured",
 		},
 		{
-			name:       "login does not require token",
-			configFile: `{}`,
-			args:       []string{"scts", "login"},
-			wantCode:   0,
-		},
-		{
 			name:       "token env overrides config file",
 			configFile: `{"auth":{"token":"file-token"}}`,
 			env:        []envVar{{key: "SCTS_TOKEN", value: "env-token"}},
@@ -401,5 +397,523 @@ func TestLocalizingDefaultConfigPathError(t *testing.T) {
 	wantStdErr := "failed localizing default config path: determining user configuration dir: error looking up user config dir\n"
 	if stderr.String() != wantStdErr {
 		t.Errorf("stdout.String() = %q; want = %q", stderr.String(), wantStdErr)
+	}
+}
+
+func TestLogin(t *testing.T) {
+	const loginPreamble = `To authenticate, create an access token here:
+
+https://dev.splunk.com/developer-program/keys/
+
+Then paste it below.
+
+Token: `
+
+	dirIsEmpty := func(dir string) func(t *testing.T) {
+		return func(t *testing.T) {
+			files, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(files) != 0 {
+				t.Errorf("%v is not empty", dir)
+			}
+		}
+	}
+
+	fileContent := func(path, want string) func(t *testing.T) {
+		return func(t *testing.T) {
+			contents, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(want, string(contents)); diff != "" {
+				t.Errorf("file contents at %v mismatch (-want +got):\n%s", path, diff)
+			}
+		}
+	}
+
+	mkdir := func(path string) func(t *testing.T) {
+		return func(t *testing.T) {
+			if err := os.MkdirAll(path, 0777); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	writeFile := func(path, contents string, perm os.FileMode) func(t *testing.T) {
+		return func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(contents), perm); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	checkPerm := func(path string, wantPerm fs.FileMode) func(t *testing.T) {
+		return func(t *testing.T) {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			perm := info.Mode().Perm()
+			if perm != wantPerm {
+				t.Errorf("%v got perm = %v; want = %v", path, perm, wantPerm)
+			}
+		}
+	}
+
+	temp := t.TempDir()
+	configDir := filepath.Join(temp, ".config")
+	dir := filepath.Join(temp, "dir")
+
+	cases := []struct {
+		name string
+
+		args      []string
+		env       [][2]string
+		prepare   []func(t *testing.T)
+		configDir string // $HOME/.config
+
+		wantExitCode       int
+		terminalOperations []operation
+		check              []func(t *testing.T)
+	}{
+		{
+			// $HOME/.config/scts directory exists.
+			name:      "configDir/scts exists",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			prepare: []func(*testing.T){
+				mkdir(filepath.Join(configDir, "scts")),
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(configDir, "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				checkPerm(filepath.Join(configDir, "scts", "scts.json"), 0600),
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+		{
+			// $HOME/.config directory exists.
+			// $HOME/.config/scts directory does not exist (will be created implicitly).
+			name:      "configDir/scts does not exist",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(configDir, "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				checkPerm(filepath.Join(configDir, "scts", "scts.json"), 0600),
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+		{
+			// $HOME/.config directory does not exist.
+			// $HOME/.config, $HOME/.config/scts directories will be created.
+			name:      "configDir does not exist",
+			configDir: filepath.Join(dir, ".config"),
+			args:      []string{"scts", "login"},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(dir, ".config", "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				checkPerm(filepath.Join(dir, ".config", "scts", "scts.json"), 0600),
+				fileContent(filepath.Join(dir, ".config", "scts", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+		{
+			name:      "default config is an empty file",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			prepare: []func(t *testing.T){
+				mkdir(filepath.Join(configDir, "scts")),
+				writeFile(filepath.Join(configDir, "scts", "scts.json"), "", 0777),
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(configDir, "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+		{
+			name:      "default config contains an invalid JSON object",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			prepare: []func(t *testing.T){
+				mkdir(filepath.Join(configDir, "scts")),
+				writeFile(filepath.Join(configDir, "scts", "scts.json"), "<", 0777),
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{
+					typ:  opTypeStderr,
+					data: fmt.Sprintf("parsing JSON config file %v: jsontext: invalid character '<' at start of value\n", filepath.Join(configDir, "scts", "scts.json")),
+				},
+			},
+			wantExitCode: 1,
+			check: []func(t *testing.T){
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `<`),
+			},
+		},
+		{
+			name:      "default config contains empty JSON object",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			prepare: []func(t *testing.T){
+				mkdir(filepath.Join(configDir, "scts")),
+				writeFile(filepath.Join(configDir, "scts", "scts.json"), "{}", 0777),
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(configDir, "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+		{
+			name:      "default config contains token",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			prepare: []func(t *testing.T){
+				mkdir(filepath.Join(configDir, "scts")),
+				writeFile(filepath.Join(configDir, "scts", "scts.json"), `{"auth": {"token": "my-previous-token"}}`, 0777),
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(configDir, "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+		{
+			name:      "default config contains token and timeout",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			prepare: []func(t *testing.T){
+				mkdir(filepath.Join(configDir, "scts")),
+				writeFile(filepath.Join(configDir, "scts", "scts.json"), `{"auth": {"token": "my-previous-token"}, "timeout": 20}`, 0777),
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(configDir, "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    },
+    "timeout": 20
+}
+`),
+			},
+		},
+		{
+			name:      "default config contains unknown field",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			prepare: []func(t *testing.T){
+				mkdir(filepath.Join(configDir, "scts")),
+				writeFile(filepath.Join(configDir, "scts", "scts.json"), `{"auth": {"token": "my-previous-token"}, "unknown": 20}`, 0777),
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(configDir, "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+
+		{
+			// dir/config does not exist and should not be created implicitly.
+			name:      "config flag to a file that resides in an unexisting directory",
+			configDir: configDir,
+			args:      []string{"scts", "login", "-config", filepath.Join(dir, "config", "scts.json")},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{
+					typ:  opTypeStderr,
+					data: fmt.Sprintf("reading config file: open %v: no such file or directory\n", filepath.Join(dir, "config", "scts.json")),
+				},
+			},
+			wantExitCode: 1,
+			check: []func(t *testing.T){
+				dirIsEmpty(configDir),
+				dirIsEmpty(dir),
+			},
+		},
+		{
+			name:      "config flag to a file that does not exist",
+			configDir: configDir,
+			prepare:   []func(t *testing.T){mkdir(filepath.Join(dir, "config"))},
+			args:      []string{"scts", "login", "-config", filepath.Join(dir, "config", "scts.json")},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(dir, "config", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				dirIsEmpty(configDir),
+				checkPerm(filepath.Join(dir, "config", "scts.json"), 0600),
+				fileContent(filepath.Join(dir, "config", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+
+		{
+			name:      "SCTS_CONFIG to a file that resides in an unexisting directory",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			env: [][2]string{
+				{"SCTS_CONFIG", filepath.Join(dir, "config", "scts.json")},
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{
+					typ:  opTypeStderr,
+					data: fmt.Sprintf("reading config file: open %v: no such file or directory\n", filepath.Join(dir, "config", "scts.json")),
+				},
+			},
+			wantExitCode: 1,
+			check: []func(t *testing.T){
+				dirIsEmpty(configDir),
+				dirIsEmpty(dir),
+			},
+		},
+		{
+			name:      "SCTS_CONFIG to a file that does not exist",
+			configDir: configDir,
+			prepare:   []func(t *testing.T){mkdir(filepath.Join(dir, "config"))},
+			args:      []string{"scts", "login"},
+			env: [][2]string{
+				{"SCTS_CONFIG", filepath.Join(dir, "config", "scts.json")},
+			},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(dir, "config", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				dirIsEmpty(configDir),
+				checkPerm(filepath.Join(dir, "config", "scts.json"), 0600),
+				fileContent(filepath.Join(dir, "config", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+
+		{
+			name:      "configDir dir untouched when config flag used",
+			configDir: configDir,
+			prepare: []func(t *testing.T){
+				mkdir(filepath.Join(dir, "config")),
+				mkdir(filepath.Join(configDir, "scts")),
+				writeFile(filepath.Join(configDir, "scts", "scts.json"), `invalid file contents`, 0777),
+			},
+			args: []string{"scts", "login", "-config", filepath.Join(dir, "config", "scts.json")},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "my-token\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(dir, "config", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `invalid file contents`),
+				fileContent(filepath.Join(dir, "config", "scts.json"), `{
+    "auth": {
+        "token": "my-token"
+    }
+}
+`),
+			},
+		},
+
+		{
+			// e.g triggered by CTRL-D.
+			name:      "stdin closed before any input",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, err: io.EOF},
+				{typ: opTypeStdout, data: "\n"},
+				{typ: opTypeStderr, data: "reading from stdin: EOF\n"},
+			},
+			wantExitCode: 1,
+			check: []func(t *testing.T){
+				dirIsEmpty(configDir),
+			},
+		},
+		{
+			// e.g triggered by CTRL-D.
+			name:      "stdin closed after partial input",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "somedata", err: io.EOF},
+				{typ: opTypeStdout, data: "\n"},
+				{typ: opTypeStderr, data: "reading from stdin: EOF\n"},
+			},
+			wantExitCode: 1,
+			check: []func(t *testing.T){
+				dirIsEmpty(configDir),
+			},
+		},
+
+		{
+			name:      "empty token",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: "\n"},
+				{typ: opTypeStderr, data: fmt.Sprintf("empty token, aborting\n")},
+			},
+			wantExitCode: 1,
+			check: []func(t *testing.T){
+				dirIsEmpty(configDir),
+			},
+		},
+		{
+			name:      "whitespace",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: " \t\r\n"},
+				{typ: opTypeStderr, data: fmt.Sprintf("empty token, aborting\n")},
+			},
+			wantExitCode: 1,
+			check: []func(t *testing.T){
+				dirIsEmpty(configDir),
+			},
+		},
+		{
+			name:      "token whitespace",
+			configDir: configDir,
+			args:      []string{"scts", "login"},
+			terminalOperations: []operation{
+				{typ: opTypeStdout, data: loginPreamble},
+				{typ: opTypeStdin, data: " \t\rtoken \t\r\n"},
+				{typ: opTypeStdout, data: fmt.Sprintf("Successfully stored at: %v\n", filepath.Join(configDir, "scts", "scts.json"))},
+			},
+			wantExitCode: 0,
+			check: []func(t *testing.T){
+				fileContent(filepath.Join(configDir, "scts", "scts.json"), `{
+    "auth": {
+        "token": "token"
+    }
+}
+`),
+			},
+		},
+	}
+
+	for _, tt := range cases {
+		if err := os.RemoveAll(configDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(configDir, 0777); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(dir, 0777); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Run(tt.name, func(t *testing.T) {
+			testSetConfigDir(t, tt.configDir)
+			for _, v := range tt.env {
+				t.Setenv(v[0], v[1])
+			}
+			for _, prepare := range tt.prepare {
+				prepare(t)
+			}
+
+			stdin, stdout, stderr, end := testTerminal(t, tt.terminalOperations)
+			exitCode := Run(t.Context(), "test-version", tt.args, stdin, stdout, stderr, noUseHTTPClient(t))
+			end()
+			if exitCode != tt.wantExitCode {
+				t.Errorf("got exit code = %v; want = %v", exitCode, tt.wantExitCode)
+			}
+
+			for _, check := range tt.check {
+				check(t)
+			}
+		})
 	}
 }
