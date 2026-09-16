@@ -8,8 +8,11 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/urfave/cli/v3"
+
+	"github.com/splunk/scts/internal/sctsapi"
 )
 
 func init() {
@@ -64,13 +67,19 @@ func Run(
 		id string
 	}{}
 
+	apiURL := defaultAPIURL
+	if v := os.Getenv("SCTS_API_URL"); v != "" {
+		apiURL = v
+	}
+
 	sctsCLI := sctsCLI{
 		configPath:   defaultConfigFile,
 		outputFormat: outputFormatText,
 		timeout:      defaultTimeoutSeconds,
-		apiURL:       os.Getenv("SCTS_API_URL"),
+		apiURL:       apiURL,
 		stdin:        stdin,
 		stdout:       stdout,
+		httpClient:   httpClient,
 	}
 
 	cmd := &cli.Command{
@@ -351,6 +360,33 @@ type sctsCLI struct {
 	apiURL       string
 	stdin        io.Reader
 	stdout       io.Writer
+	httpClient   *http.Client
+}
+
+// apiClient builds an SCTS API client from the CLI's resolved config: auth
+// token, timeout, API base URL and underlying HTTP client.
+func (s *sctsCLI) apiClient() (*sctsapi.ClientWithResponses, error) {
+	// Reuse the caller's Transport/CheckRedirect/Jar, but apply the resolved
+	// timeout on a copy so we don't mutate a shared *http.Client (e.g.
+	// http.DefaultClient).
+	httpClient := &http.Client{
+		Transport:     s.httpClient.Transport,
+		CheckRedirect: s.httpClient.CheckRedirect,
+		Jar:           s.httpClient.Jar,
+		Timeout:       time.Duration(s.timeout) * time.Second,
+	}
+
+	c, err := sctsapi.NewClientWithResponses(s.apiURL,
+		sctsapi.WithHTTPClient(httpClient),
+		sctsapi.WithRequestEditorFn(func(ctx context.Context, req *http.Request) error {
+			req.Header.Set("Authorization", "Bearer "+s.token)
+			return nil
+		}),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("creating scts api client: %w", err)
+	}
+	return c, nil
 }
 
 // requireToken returns an error if no access token has been resolved from

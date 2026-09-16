@@ -1,0 +1,5 @@
+package: sctsapi
+output: gen.go
+generate:
+  models: true
+  client: true

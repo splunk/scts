@@ -19,6 +19,12 @@ const maxTimeoutSeconds = 3600
 // variable or config file.
 const defaultTimeoutSeconds = 30
 
+// defaultAPIURL is the production SCTS API base URL, used unless overridden
+// by SCTS_API_URL. SCTS_API_URL is an internal-only override for testing
+// against staging/playground/local environments and must not be surfaced in
+// error messages or public docs.
+const defaultAPIURL = "https://scts.dev.splunk.com"
+
 // for test purposes, since [os.UserConfigDir] is os-dependent.
 var userConfigDir = os.UserConfigDir
 
