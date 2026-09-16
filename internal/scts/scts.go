@@ -12,7 +12,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"github.com/splunk/scts/internal/scts/internal/sctsapi"
+	"github.com/splunk/scts/internal/sctsapi"
 )
 
 func init() {
