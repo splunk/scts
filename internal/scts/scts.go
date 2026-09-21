@@ -213,7 +213,7 @@ func Run(
 							if c.Args().Len() != 0 {
 								return fmt.Errorf("unexpected argument: %v", c.Args().First())
 							}
-							return wrapInCommandError(sctsCLI.getVersions())
+							return wrapInCommandError(sctsCLI.getVersions(ctx))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -298,7 +298,7 @@ func Run(
 							if c.Args().Len() != 0 {
 								return fmt.Errorf("unexpected argument: %v", c.Args().First())
 							}
-							return wrapInCommandError(sctsCLI.listStacks())
+							return wrapInCommandError(sctsCLI.listStacks(ctx))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -324,7 +324,7 @@ func Run(
 								return fmt.Errorf("missing stack-id argument")
 							}
 
-							return wrapInCommandError(sctsCLI.getStack(cmdArgs.id))
+							return wrapInCommandError(sctsCLI.getStack(ctx, cmdArgs.id))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -407,11 +407,26 @@ func (s *sctsCLI) requireToken() error {
 	return nil
 }
 
-func (s *sctsCLI) getVersions() error {
+func (s *sctsCLI) getVersions(ctx context.Context) error {
 	if err := s.requireToken(); err != nil {
 		return err
 	}
-	return nil // TODO: implement
+
+	apiClient, err := s.apiClient()
+	if err != nil {
+		return err
+	}
+
+	resp, err := apiClient.ListStackVersionsWithResponse(ctx)
+	if err != nil {
+		return err
+	}
+
+	if resp.StatusCode() == 200 {
+		writeSlice(s.stdout, outputFormatText, resp.GetJSON200().Versions)
+	}
+
+	return nil
 }
 
 func (s *sctsCLI) createStack(wait bool, version splunkVersion) error {
@@ -429,18 +444,72 @@ func (s *sctsCLI) deleteStack(id string, wait, confirm bool) error {
 	return nil // TODO: implement
 }
 
-func (s *sctsCLI) listStacks() error {
+func (s *sctsCLI) listStacks(ctx context.Context) error {
 	if err := s.requireToken(); err != nil {
 		return err
 	}
-	return nil // TODO: implement
+
+	apiClient, err := s.apiClient()
+	if err != nil {
+		return err
+	}
+
+	resp, err := apiClient.ListStacksWithResponse(ctx)
+	if err != nil {
+		return err
+	}
+
+	if resp.StatusCode() == 200 {
+		writeSlice(s.stdout, outputFormatText, resp.GetJSON200().Stacks)
+	}
+
+	return nil
 }
 
-func (s *sctsCLI) getStack(id string) error {
+func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 	if err := s.requireToken(); err != nil {
 		return err
 	}
-	return nil // TODO: implement
+
+	apiClient, err := s.apiClient()
+	if err != nil {
+		return err
+	}
+
+	resp, err := apiClient.GetStackWithResponse(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if resp.StatusCode() == 200 {
+		stackResp := resp.GetJSON200()
+		stackFlatObject := struct {
+			CreatedAt       time.Time
+			Id              string
+			Name            string
+			SplunkVersion   string
+			State           sctsapi.StackState
+			TerminationDate time.Time
+			Url             string
+			Username        string
+			Password        string
+		}{
+			CreatedAt:       stackResp.CreatedAt,
+			Id:              stackResp.Id,
+			Name:            stackResp.Name,
+			SplunkVersion:   stackResp.SplunkVersion,
+			State:           stackResp.State,
+			TerminationDate: stackResp.TerminationDate,
+		}
+		if stackResp.StackAccessDetails != nil {
+			stackFlatObject.Username = stackResp.StackAccessDetails.Username
+			stackFlatObject.Url = stackResp.StackAccessDetails.Url
+			stackFlatObject.Password = stackResp.StackAccessDetails.Password
+		}
+		writeElement(s.stdout, outputFormatText, stackFlatObject)
+	}
+
+	return nil
 }
 
 func (s *sctsCLI) login(overridden bool) error {
