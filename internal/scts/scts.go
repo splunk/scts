@@ -2,12 +2,17 @@
 package scts
 
 import (
+	"bufio"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -156,33 +161,6 @@ func Run(
 		OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 			return err
 		},
-		Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
-			fileCfg, err := loadFileConfig(sctsCLI.configPath)
-			if errors.Is(err, os.ErrNotExist) {
-				if c.IsSet("config") {
-					return ctx, fmt.Errorf("config file not found: %s", sctsCLI.configPath)
-				}
-				err = nil
-			}
-			if err != nil {
-				return ctx, err
-			}
-
-			switch {
-			case c.IsSet("timeout"):
-				sctsCLI.timeout = flags.timeout
-			case fileCfg.Timeout != nil:
-				sctsCLI.timeout = *fileCfg.Timeout
-			}
-
-			if token, ok := os.LookupEnv("SCTS_TOKEN"); ok {
-				sctsCLI.token = token
-			} else {
-				sctsCLI.token = fileCfg.Auth.Token
-			}
-
-			return ctx, nil
-		},
 		Commands: []*cli.Command{
 			{
 				Name:        "stack",
@@ -195,6 +173,33 @@ func Run(
 
 					// No explicit stack subcomand provided, show help menu.
 					return cli.ShowSubcommandHelp(c)
+				},
+				Before: func(ctx context.Context, c *cli.Command) (context.Context, error) {
+					fileCfg, err := loadFileConfig(sctsCLI.configPath)
+					if errors.Is(err, os.ErrNotExist) {
+						if c.IsSet("config") {
+							return ctx, fmt.Errorf("config file not found: %s", sctsCLI.configPath)
+						}
+						err = nil
+					}
+					if err != nil {
+						return ctx, err
+					}
+
+					switch {
+					case c.IsSet("timeout"):
+						sctsCLI.timeout = flags.timeout
+					case fileCfg.Timeout != nil:
+						sctsCLI.timeout = *fileCfg.Timeout
+					}
+
+					if token, ok := os.LookupEnv("SCTS_TOKEN"); ok {
+						sctsCLI.token = token
+					} else {
+						sctsCLI.token = fileCfg.Auth.Token
+					}
+
+					return ctx, nil
 				},
 				OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 					return err
@@ -335,7 +340,10 @@ func Run(
 					if c.Args().Len() != 0 {
 						return fmt.Errorf("unexpected argument: %v", c.Args().First())
 					}
-					return wrapInCommandError(sctsCLI.login())
+					if sctsCLI.outputFormat != outputFormatText {
+						return fmt.Errorf("login does not support output format: %q", sctsCLI.outputFormat)
+					}
+					return wrapInCommandError(sctsCLI.login(c.IsSet("config")))
 				},
 				OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 					return err
@@ -435,6 +443,82 @@ func (s *sctsCLI) getStack(id string) error {
 	return nil // TODO: implement
 }
 
-func (s *sctsCLI) login() error {
-	return nil // TODO: implement
+func (s *sctsCLI) login(overridden bool) error {
+	const preamble = `To authenticate, create an access token here:
+
+https://dev.splunk.com/developer-program/keys/
+
+Then paste it below.
+
+Token: `
+
+	if _, err := s.stdout.Write([]byte(preamble)); err != nil {
+		return fmt.Errorf("writing to stdout: %w", err)
+	}
+
+	reader := bufio.NewReader(s.stdin)
+	token, err := reader.ReadString('\n')
+	if err != nil {
+		_, _ = s.stdout.Write([]byte("\n"))
+		return fmt.Errorf("reading from stdin: %w", err)
+	}
+
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return errors.New("empty token, aborting")
+	}
+
+	// When using the default config path, create the required directories for the user.
+	if !overridden {
+		dir := filepath.Dir(s.configPath)
+		if err := os.MkdirAll(dir, 0777); err != nil {
+			return fmt.Errorf("creating directories: %v: %w", dir, err)
+		}
+	}
+
+	f, err := os.OpenFile(s.configPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return fmt.Errorf("reading config file: %w", err)
+	}
+	defer f.Close()
+
+	var config fileConfig
+	if err := json.UnmarshalDecode(jsontext.NewDecoder(f), &config); err != nil {
+		if err != io.EOF {
+			return fmt.Errorf("parsing JSON config file %v: %w", s.configPath, err)
+		}
+		// Empty file, fine to proceed.
+	}
+
+	// Swap only a single field, left everything else untouched.
+	config.Auth = fileAuthConfig{Token: token}
+
+	// If config is used concurrently by other processes, they could
+	// observe an invalid config file being present for a short
+	// perioid of time (could happen when someone rotates the secret).
+	// For now this is fine, but if that would be a problem we should do the
+	// typical temporary file atomic rename technique.
+	if err := f.Truncate(0); err != nil {
+		return fmt.Errorf("failed emptying config file: %w", err)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("failed emptying config file: %w", err)
+	}
+
+	if err := json.MarshalWrite(f, config, jsontext.WithIndent("    ")); err != nil {
+		return fmt.Errorf("writing JSON object to config file: %v: %w", s.configPath, err)
+	}
+	if _, err := f.WriteString("\n"); err != nil {
+		return fmt.Errorf("writing JSON object to config file: %v: %w", s.configPath, err)
+	}
+
+	abs, err := filepath.Abs(s.configPath)
+	if err != nil {
+		return fmt.Errorf("getting CWD: %w", err)
+	}
+	if _, err := fmt.Fprintf(s.stdout, "Successfully stored at: %v\n", abs); err != nil {
+		return fmt.Errorf("writing to stdout: %w", err)
+	}
+
+	return nil
 }

@@ -1,0 +1,6 @@
+scts login -output=json
+-- stdout --
+-- stderr --
+login does not support output format: "json"
+-- exit-code --
+1

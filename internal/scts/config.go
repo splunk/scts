@@ -38,7 +38,7 @@ func userConfigFile() (string, error) {
 
 type fileConfig struct {
 	Auth    fileAuthConfig `json:"auth"`
-	Timeout *int           `json:"timeout"`
+	Timeout *int           `json:"timeout,omitzero"`
 }
 
 type fileAuthConfig struct {
