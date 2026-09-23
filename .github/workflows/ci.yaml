@@ -21,5 +21,7 @@ jobs:
             echo "Unformatted files: $output"
             exit 1
           fi
+      - name: tidy
+        run: go mod tidy -diff
       - name: test
         run: go test ./...
