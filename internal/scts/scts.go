@@ -422,10 +422,18 @@ func (s *sctsCLI) getVersions(ctx context.Context) error {
 		return err
 	}
 
-	if resp.StatusCode() == 200 {
+	switch resp.StatusCode() {
+	case 200:
 		writeSlice(s.stdout, outputFormatText, resp.GetJSON200().Versions)
+	case 401:
+		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
+	case 403:
+		return fmt.Errorf("forbidden: %v", resp.GetJSON403().Message)
+	case 500:
+		return fmt.Errorf("server error: %v", resp.GetJSON500().Message)
+	default:
+		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode()) 
 	}
-
 	return nil
 }
 
@@ -458,9 +466,18 @@ func (s *sctsCLI) listStacks(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-
-	if resp.StatusCode() == 200 {
+	
+	switch resp.StatusCode() {
+	case 200:
 		writeSlice(s.stdout, outputFormatText, resp.GetJSON200().Stacks)
+	case 401:
+		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
+	case 403:
+		return fmt.Errorf("forbidden: %v", resp.GetJSON403().Message)
+	case 500:
+		return fmt.Errorf("server error: %v", resp.GetJSON500().Message)
+	default:
+		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode()) 
 	}
 
 	return nil
@@ -481,7 +498,8 @@ func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 		return err
 	}
 
-	if resp.StatusCode() == 200 {
+	switch resp.StatusCode() {
+	case 200:
 		stackResp := resp.GetJSON200()
 		stackFlatObject := struct {
 			CreatedAt       time.Time
@@ -507,6 +525,16 @@ func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 			stackFlatObject.Password = stackResp.StackAccessDetails.Password
 		}
 		writeElement(s.stdout, outputFormatText, stackFlatObject)
+	case 401:
+		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
+	case 403:
+		return fmt.Errorf("forbidden: %v", resp.GetJSON403().Message)
+	case 404:
+		return fmt.Errorf("not found: %v", resp.GetJSON404().Message)
+	case 500:
+		return fmt.Errorf("server error: %v", resp.GetJSON500().Message)
+	default:
+		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode()) 
 	}
 
 	return nil

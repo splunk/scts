@@ -2,12 +2,14 @@ package scts
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +17,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"golang.org/x/tools/txtar"
+
+	"github.com/splunk/scts/internal/sctsapi"
 )
 
 type noUseReader struct{ t *testing.T }
@@ -33,6 +37,23 @@ func (n noUseTransport) RoundTrip(*http.Request) (*http.Response, error) {
 
 func noUseHTTPClient(t *testing.T) *http.Client {
 	return &http.Client{Transport: noUseTransport{t}}
+}
+
+// unsetEnv unsets an environment variable for the duration of the test,
+// restoring its previous value (or absence) afterwards. Unlike
+// t.Setenv(key, ""), this makes os.LookupEnv report the variable as unset
+// rather than set to an empty string.
+func unsetEnv(t *testing.T, key string) {
+	t.Helper()
+	prev, ok := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if ok {
+			_ = os.Setenv(key, prev)
+		}
+	})
 }
 
 func testSetConfigDir(t *testing.T, path string) {
@@ -273,6 +294,12 @@ func TestConfigAndAuthLoading(t *testing.T) {
 		wantCode           int
 		wantStderrContains string
 		outputNotContains  string
+		// wantToken, if non-empty, indicates that the invocation is expected
+		// to reach the SCTS API: a mock API server is started, its URL
+		// injected via SCTS_API_URL, and the request's Authorization header
+		// is asserted to carry this token. This also confirms which of
+		// several possible token sources actually won.
+		wantToken string
 	}{
 		{
 			name:               "missing token fails authenticated command",
@@ -287,16 +314,14 @@ func TestConfigAndAuthLoading(t *testing.T) {
 			env:        []envVar{{key: "SCTS_TOKEN", value: "env-token"}},
 			args:       stackListArgs,
 			wantCode:   0,
-			// TODO: this only asserts that resolution succeeds (some token
-			// is present), not that env-token specifically was the one
-			// used, since stack list doesn't call the SCTS API yet. Update
-			// once we have a mock SCTS API to assert against.
+			wantToken:  "env-token",
 		},
 		{
 			name:       "token from config file",
 			configFile: `{"auth":{"token":"file-token"}}`,
 			args:       stackListArgs,
 			wantCode:   0,
+			wantToken:  "file-token",
 		},
 		{
 			name:         "missing config file at default path is not an error",
@@ -304,6 +329,7 @@ func TestConfigAndAuthLoading(t *testing.T) {
 			env:          []envVar{{key: "SCTS_TOKEN", value: "some-token"}},
 			args:         stackListArgs,
 			wantCode:     0,
+			wantToken:    "some-token",
 		},
 		{
 			name:               "missing config file at explicit flag path fails run",
@@ -362,12 +388,33 @@ func TestConfigAndAuthLoading(t *testing.T) {
 				writeConfigFile(t, tt.configFile)
 			}
 
+			// Isolate from any SCTS_TOKEN set in the developer's shell; test
+			// cases that want a token set it explicitly via tt.env below.
+			unsetEnv(t, "SCTS_TOKEN")
+
 			for _, e := range tt.env {
 				t.Setenv(e.key, e.value)
 			}
 
+			httpClient := noUseHTTPClient(t)
+			if tt.wantToken != "" {
+				apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if got := r.Header.Get("Authorization"); got != "Bearer "+tt.wantToken {
+						t.Errorf("Authorization header = %q; want %q", got, "Bearer "+tt.wantToken)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusOK)
+					if err := json.NewEncoder(w).Encode(sctsapi.StackListResponse{}); err != nil {
+						t.Fatal(err)
+					}
+				}))
+				t.Cleanup(apiServer.Close)
+				t.Setenv("SCTS_API_URL", apiServer.URL)
+				httpClient = apiServer.Client()
+			}
+
 			var stdout, stderr bytes.Buffer
-			code := Run(t.Context(), "test-version", tt.args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+			code := Run(t.Context(), "test-version", tt.args, noUseReader{t}, &stdout, &stderr, httpClient)
 			if code != tt.wantCode {
 				t.Errorf("Run() = %v; want = %v; stderr = %q", code, tt.wantCode, stderr.String())
 			}
