@@ -333,9 +333,9 @@ func TestGetStack(t *testing.T) {
 		SplunkVersion   string
 		State           sctsapi.StackState
 		TerminationDate time.Time
-		Url             string
-		Username        string
-		Password        string
+		Url             *string
+		Username        *string
+		Password        *string
 	}
 
 	tests := []struct {
@@ -412,9 +412,9 @@ func TestGetStack(t *testing.T) {
 				SplunkVersion:   "10.4",
 				State:           sctsapi.RUNNING,
 				TerminationDate: terminationDate,
-				Url:             "https://stack-123.splunkcloud.com",
-				Username:        "admin",
-				Password:        "generated-password",
+				Url:             new("https://stack-123.splunkcloud.com"),
+				Username:        new("admin"),
+				Password:        new("generated-password"),
 			}),
 		},
 		{
@@ -441,9 +441,9 @@ func TestGetStack(t *testing.T) {
 				SplunkVersion:   "10.4",
 				State:           sctsapi.RUNNING,
 				TerminationDate: terminationDate,
-				Url:             "https://stack-123.splunkcloud.com",
-				Username:        "admin",
-				Password:        "generated-password",
+				Url:             new("https://stack-123.splunkcloud.com"),
+				Username:        new("admin"),
+				Password:        new("generated-password"),
 			}),
 		},
 		{
