@@ -424,7 +424,7 @@ func (s *sctsCLI) getVersions(ctx context.Context) error {
 
 	switch resp.StatusCode() {
 	case 200:
-		writeSlice(s.stdout, outputFormatText, resp.GetJSON200().Versions)
+		writeSlice(s.stdout, s.outputFormat, resp.GetJSON200().Versions)
 	case 401:
 		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
 	case 403:
@@ -469,7 +469,7 @@ func (s *sctsCLI) listStacks(ctx context.Context) error {
 	
 	switch resp.StatusCode() {
 	case 200:
-		writeSlice(s.stdout, outputFormatText, resp.GetJSON200().Stacks)
+		writeSlice(s.stdout, s.outputFormat, resp.GetJSON200().Stacks)
 	case 401:
 		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
 	case 403:
@@ -524,7 +524,7 @@ func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 			stackFlatObject.Url = stackResp.StackAccessDetails.Url
 			stackFlatObject.Password = stackResp.StackAccessDetails.Password
 		}
-		writeElement(s.stdout, outputFormatText, stackFlatObject)
+		writeElement(s.stdout, s.outputFormat, stackFlatObject)
 	case 401:
 		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
 	case 403:
