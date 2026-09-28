@@ -1,0 +1,5 @@
+/scts
+coverage.out
+*.coverprofile
+.cache/
+.go-build/
