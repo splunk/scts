@@ -424,7 +424,9 @@ func (s *sctsCLI) getVersions(ctx context.Context) error {
 
 	switch resp.StatusCode() {
 	case 200:
-		writeSlice(s.stdout, s.outputFormat, resp.GetJSON200().Versions)
+		if err := writeSlice(s.stdout, s.outputFormat, resp.GetJSON200().Versions); err != nil {
+			return err
+		}
 	case 401:
 		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
 	case 403:
@@ -469,7 +471,9 @@ func (s *sctsCLI) listStacks(ctx context.Context) error {
 
 	switch resp.StatusCode() {
 	case 200:
-		writeSlice(s.stdout, s.outputFormat, resp.GetJSON200().Stacks)
+		if err := writeSlice(s.stdout, s.outputFormat, resp.GetJSON200().Stacks); err != nil {
+			return err
+		}
 	case 401:
 		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
 	case 403:
@@ -477,7 +481,7 @@ func (s *sctsCLI) listStacks(ctx context.Context) error {
 	case 500:
 		return fmt.Errorf("server error: %v", resp.GetJSON500().Message)
 	default:
-		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
+		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode()) 
 	}
 
 	return nil
@@ -527,7 +531,9 @@ func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 				stackFlatObject.Url = &stackResp.StackAccessDetails.Url
 				stackFlatObject.Password = &stackResp.StackAccessDetails.Password
 			}
-			writeElement(s.stdout, outputFormatText, stackFlatObject)
+		}
+		if err := writeElement(s.stdout, s.outputFormat, stack); err != nil {
+			return err 
 		}
 	case 401:
 		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
