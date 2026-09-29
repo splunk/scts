@@ -150,18 +150,13 @@ func TestGetVersions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server := newTestServer(t, http.MethodGet, "/v1/stacks/versions", tt.status, tt.body)
 
-			outputFormat := tt.outputFormat
-			if outputFormat == "" {
-				outputFormat = outputFormatText
-			}
-
 			var buf bytes.Buffer
 			s := sctsCLI{
 				apiURL:       server.URL,
 				token:        "test-token",
 				httpClient:   http.DefaultClient,
 				stdout:       &buf,
-				outputFormat: outputFormat,
+				outputFormat: tt.outputFormat,
 			}
 
 			err := s.getVersions(t.Context())
@@ -270,18 +265,13 @@ func TestListStacks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server := newTestServer(t, http.MethodGet, "/v1/stacks", tt.status, tt.body)
 
-			outputFormat := tt.outputFormat
-			if outputFormat == "" {
-				outputFormat = outputFormatText
-			}
-
 			var buf bytes.Buffer
 			s := sctsCLI{
 				apiURL:       server.URL,
 				token:        "test-token",
 				httpClient:   http.DefaultClient,
 				stdout:       &buf,
-				outputFormat: outputFormat,
+				outputFormat: tt.outputFormat,
 			}
 
 			err := s.listStacks(t.Context())
@@ -463,18 +453,13 @@ func TestGetStack(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			server := newTestServer(t, http.MethodGet, fmt.Sprintf("/v1/stacks/%s", stackID), tt.status, tt.body)
 
-			outputFormat := tt.outputFormat
-			if outputFormat == "" {
-				outputFormat = outputFormatText
-			}
-
 			var buf bytes.Buffer
 			s := sctsCLI{
 				apiURL:       server.URL,
 				token:        "test-token",
 				httpClient:   http.DefaultClient,
 				stdout:       &buf,
-				outputFormat: outputFormat,
+				outputFormat: tt.outputFormat,
 			}
 
 			err := s.getStack(t.Context(), stackID)
