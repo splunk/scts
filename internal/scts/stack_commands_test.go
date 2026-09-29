@@ -346,21 +346,6 @@ func TestGetStack(t *testing.T) {
 		},
 	}
 
-	// stackFlatObject mirrors the unexported anonymous struct built inline by
-	// sctsCLI.getStack, so that textoutput.MarshalElement produces the same
-	// output shape for the wantOutput values below.
-	type stackFlatObject struct {
-		CreatedAt       time.Time
-		Id              string
-		Name            string
-		SplunkVersion   string
-		State           sctsapi.StackState
-		TerminationDate time.Time
-		Url             *string
-		Username        *string
-		Password        *string
-	}
-
 	tests := []struct {
 		name         string
 		status       int
@@ -374,13 +359,15 @@ func TestGetStack(t *testing.T) {
 			status:       200,
 			outputFormat: outputFormatText,
 			body:         stackWithoutAccessDetails,
-			wantOutput: mustMarshalElement(t, stackFlatObject{
-				CreatedAt:       createdAt,
-				Id:              stackID,
-				Name:            "my-stack",
-				SplunkVersion:   "10.4",
-				State:           sctsapi.RUNNING,
-				TerminationDate: terminationDate,
+			wantOutput: mustMarshalElement(t, stackDetail{
+				stackSummary: stackSummary{
+					ID:              stackID,
+					Name:            "my-stack",
+					SplunkVersion:   "10.4",
+					State:           stackStateRunning,
+					CreatedAt:       createdAt,
+					TerminationDate: terminationDate,
+				},
 			}),
 		},
 		{
@@ -388,23 +375,36 @@ func TestGetStack(t *testing.T) {
 			status:       200,
 			outputFormat: outputFormatJSON,
 			body:         stackWithoutAccessDetails,
-			wantOutput:   mustMarshalElementJSON(t, &stackWithoutAccessDetails),
+			wantOutput: mustMarshalElementJSON(t, stackDetail{
+				stackSummary: stackSummary{
+					ID:              stackID,
+					Name:            "my-stack",
+					SplunkVersion:   "10.4",
+					State:           stackStateRunning,
+					CreatedAt:       createdAt,
+					TerminationDate: terminationDate,
+				},
+			}),
 		},
 		{
 			name:         "success with access details, text",
 			status:       200,
 			outputFormat: outputFormatText,
 			body:         stackWithAccessDetails,
-			wantOutput: mustMarshalElement(t, stackFlatObject{
-				CreatedAt:       createdAt,
-				Id:              stackID,
-				Name:            "my-stack",
-				SplunkVersion:   "10.4",
-				State:           sctsapi.RUNNING,
-				TerminationDate: terminationDate,
-				Url:             new("https://stack-123.splunkcloud.com"),
-				Username:        new("admin"),
-				Password:        new("generated-password"),
+			wantOutput: mustMarshalElement(t, stackDetail{
+				stackSummary: stackSummary{
+					ID:              stackID,
+					Name:            "my-stack",
+					SplunkVersion:   "10.4",
+					State:           stackStateRunning,
+					CreatedAt:       createdAt,
+					TerminationDate: terminationDate,
+				},
+				StackAccessDetails: &stackAccessDetails{
+					URL:      "https://stack-123.splunkcloud.com",
+					Username: "admin",
+					Password: "generated-password",
+				},
 			}),
 		},
 		{
@@ -412,7 +412,21 @@ func TestGetStack(t *testing.T) {
 			status:       200,
 			outputFormat: outputFormatJSON,
 			body:         stackWithAccessDetails,
-			wantOutput:   mustMarshalElementJSON(t, &stackWithAccessDetails),
+			wantOutput: mustMarshalElementJSON(t, stackDetail{
+				stackSummary: stackSummary{
+					ID:              stackID,
+					Name:            "my-stack",
+					SplunkVersion:   "10.4",
+					State:           stackStateRunning,
+					CreatedAt:       createdAt,
+					TerminationDate: terminationDate,
+				},
+				StackAccessDetails: &stackAccessDetails{
+					URL:      "https://stack-123.splunkcloud.com",
+					Username: "admin",
+					Password: "generated-password",
+				},
+			}),
 		},
 		{
 			name:    "401",

@@ -481,7 +481,7 @@ func (s *sctsCLI) listStacks(ctx context.Context) error {
 	case 500:
 		return fmt.Errorf("server error: %v", resp.GetJSON500().Message)
 	default:
-		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode()) 
+		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
 	}
 
 	return nil
@@ -505,35 +505,26 @@ func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 	switch resp.StatusCode() {
 	case 200:
 		stackResp := resp.GetJSON200()
-		if s.outputFormat == outputFormatJSON {
-			writeElement(s.stdout, outputFormatJSON, stackResp)
-		} else {
-			stackFlatObject := struct {
-				CreatedAt       time.Time
-				Id              string
-				Name            string
-				SplunkVersion   string
-				State           sctsapi.StackState
-				TerminationDate time.Time
-				Url             *string
-				Username        *string
-				Password        *string
-			}{
+
+		stack := stackDetail{
+			stackSummary: stackSummary{
 				CreatedAt:       stackResp.CreatedAt,
-				Id:              stackResp.Id,
+				ID:              stackResp.Id,
 				Name:            stackResp.Name,
 				SplunkVersion:   stackResp.SplunkVersion,
-				State:           stackResp.State,
+				State:           stackState(stackResp.State),
 				TerminationDate: stackResp.TerminationDate,
-			}
-			if stackResp.StackAccessDetails != nil {
-				stackFlatObject.Username = &stackResp.StackAccessDetails.Username
-				stackFlatObject.Url = &stackResp.StackAccessDetails.Url
-				stackFlatObject.Password = &stackResp.StackAccessDetails.Password
+			},
+		}
+		if stackResp.StackAccessDetails != nil {
+			stack.StackAccessDetails = &stackAccessDetails{
+				Username: stackResp.StackAccessDetails.Username,
+				URL:      stackResp.StackAccessDetails.Url,
+				Password: stackResp.StackAccessDetails.Password,
 			}
 		}
 		if err := writeElement(s.stdout, s.outputFormat, stack); err != nil {
-			return err 
+			return err
 		}
 	case 401:
 		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
