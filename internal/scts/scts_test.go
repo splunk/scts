@@ -2,7 +2,7 @@ package scts
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -404,7 +404,7 @@ func TestConfigAndAuthLoading(t *testing.T) {
 					}
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusOK)
-					if err := json.NewEncoder(w).Encode(sctsapi.StackListResponse{}); err != nil {
+					if err := json.MarshalWrite(w, sctsapi.StackListResponse{}); err != nil {
 						t.Fatal(err)
 					}
 				}))

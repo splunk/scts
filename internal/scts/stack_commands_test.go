@@ -2,7 +2,7 @@ package scts
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -35,7 +35,7 @@ func newTestServer(t *testing.T, wantMethod, wantPath string, status int, body a
 		}
 		w.WriteHeader(status)
 		if body != nil {
-			if err := json.NewEncoder(w).Encode(body); err != nil {
+			if err := json.MarshalWrite(w, body); err != nil {
 				t.Fatal(err)
 			}
 		}
