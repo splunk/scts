@@ -426,13 +426,13 @@ func (s *sctsCLI) getVersions(ctx context.Context) error {
 	case resp.JSON200 != nil:
 		var versions splunkVersionsResult
 		for _, version := range resp.JSON200.Versions {
-			versions = append(versions, 
+			versions = append(versions,
 				splunkVersionResult{
-					BuildVersion: version.BuildVersion,	
-					ReleaseName: version.ReleaseName,
-					Status: splunkVersionStatus(version.Status),
+					BuildVersion: version.BuildVersion,
+					ReleaseName:  version.ReleaseName,
+					Status:       splunkVersionStatus(version.Status),
 				},
-			)	
+			)
 		}
 		if err := writeSlice(s.stdout, s.outputFormat, versions); err != nil {
 			return err
@@ -481,7 +481,7 @@ func (s *sctsCLI) listStacks(ctx context.Context) error {
 
 	switch {
 	case resp.JSON200 != nil:
-		var stacks stackListResult 
+		var stacks stackListResult
 		for _, stack := range resp.JSON200.Stacks {
 			stacks = append(stacks, stackSummary{
 				CreatedAt:       stack.CreatedAt,

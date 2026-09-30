@@ -99,11 +99,6 @@ func TestGetVersions(t *testing.T) {
 		{BuildVersion: "10.5+beta", ReleaseName: "Uno", Status: sctsapi.Unreleased},
 	}
 
-	wantVersions := []splunkVersionResult{
-		{BuildVersion: "10.4", ReleaseName: "Twix", Status: splunkVersionStatusReleased},
-		{BuildVersion: "10.5+beta", ReleaseName: "Uno", Status: splunkVersionStatusUnreleased},
-	}
-
 	tests := []struct {
 		name         string
 		status       int
@@ -117,14 +112,31 @@ func TestGetVersions(t *testing.T) {
 			status:       200,
 			body:         sctsapi.StackVersionsResponse{Versions: versions},
 			outputFormat: outputFormatText,
-			wantOutput:   mustMarshalSlice(t, wantVersions),
+			wantOutput: `BuildVersion ReleaseName Status
+10.4         Twix        released
+10.5+beta    Uno         unreleased
+`,
 		},
 		{
 			name:         "success json",
 			status:       200,
 			body:         sctsapi.StackVersionsResponse{Versions: versions},
 			outputFormat: outputFormatJSON,
-			wantOutput:   mustMarshalSliceJSON(t, splunkVersionsResult(wantVersions)),
+			wantOutput: `{
+    "versions": [
+        {
+            "buildVersion": "10.4",
+            "releaseName": "Twix",
+            "status": "released"
+        },
+        {
+            "buildVersion": "10.5+beta",
+            "releaseName": "Uno",
+            "status": "unreleased"
+        }
+    ]
+}
+`,
 		},
 		{
 			name:    "401",
@@ -219,24 +231,6 @@ func TestListStacks(t *testing.T) {
 		},
 	}
 
-	wantStacks := []stackSummary{
-		{
-			ID:              "stack-1",
-			Name:            "first-stack",
-			SplunkVersion:   "10.4",
-			State:           stackStateRunning,
-			CreatedAt:       createdAt,
-			TerminationDate: terminationDate,
-		}, {
-			ID:              "stack-2",
-			Name:            "second-stack",
-			SplunkVersion:   "10.2",
-			State:           stackStateError,
-			CreatedAt:       createdAt,
-			TerminationDate: terminationDate,
-		},
-	}
-
 	tests := []struct {
 		name         string
 		status       int
@@ -250,14 +244,37 @@ func TestListStacks(t *testing.T) {
 			status:       200,
 			body:         sctsapi.StackListResponse{Stacks: stacks},
 			outputFormat: outputFormatText,
-			wantOutput:   mustMarshalSlice(t, wantStacks),
+			wantOutput: `ID      Name         SplunkVersion State   CreatedAt           TerminationDate
+stack-1 first-stack  10.4          RUNNING 2026-01-01 00:00:00 2026-01-02 00:00:00
+stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:00
+`,
 		},
 		{
 			name:         "success json",
 			status:       200,
 			body:         sctsapi.StackListResponse{Stacks: stacks},
 			outputFormat: outputFormatJSON,
-			wantOutput:   mustMarshalSliceJSON(t, stackListResult(wantStacks)),
+			wantOutput: `{
+    "stacks": [
+        {
+            "id": "stack-1",
+            "name": "first-stack",
+            "splunkVersion": "10.4",
+            "state": "RUNNING",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "terminationDate": "2026-01-02T00:00:00Z"
+        },
+        {
+            "id": "stack-2",
+            "name": "second-stack",
+            "splunkVersion": "10.2",
+            "state": "ERROR",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "terminationDate": "2026-01-02T00:00:00Z"
+        }
+    ]
+}
+`,
 		},
 		{
 			name:    "401",
@@ -372,74 +389,64 @@ func TestGetStack(t *testing.T) {
 			status:       200,
 			outputFormat: outputFormatText,
 			body:         stackWithoutAccessDetails,
-			wantOutput: mustMarshalElement(t, stackDetail{
-				stackSummary: stackSummary{
-					ID:              stackID,
-					Name:            "my-stack",
-					SplunkVersion:   "10.4",
-					State:           stackStateRunning,
-					CreatedAt:       createdAt,
-					TerminationDate: terminationDate,
-				},
-			}),
+			wantOutput: `ID              stack-123
+Name            my-stack
+SplunkVersion   10.4
+State           RUNNING
+CreatedAt       2026-01-01 00:00:00
+TerminationDate 2026-01-02 00:00:00
+`,
 		},
 		{
 			name:         "success without access details, json",
 			status:       200,
 			outputFormat: outputFormatJSON,
 			body:         stackWithoutAccessDetails,
-			wantOutput: mustMarshalElementJSON(t, stackDetail{
-				stackSummary: stackSummary{
-					ID:              stackID,
-					Name:            "my-stack",
-					SplunkVersion:   "10.4",
-					State:           stackStateRunning,
-					CreatedAt:       createdAt,
-					TerminationDate: terminationDate,
-				},
-			}),
+			wantOutput: `{
+    "id": "stack-123",
+    "name": "my-stack",
+    "splunkVersion": "10.4",
+    "state": "RUNNING",
+    "createdAt": "2026-01-01T00:00:00Z",
+    "terminationDate": "2026-01-02T00:00:00Z"
+}
+`,
 		},
 		{
 			name:         "success with access details, text",
 			status:       200,
 			outputFormat: outputFormatText,
 			body:         stackWithAccessDetails,
-			wantOutput: mustMarshalElement(t, stackDetail{
-				stackSummary: stackSummary{
-					ID:              stackID,
-					Name:            "my-stack",
-					SplunkVersion:   "10.4",
-					State:           stackStateRunning,
-					CreatedAt:       createdAt,
-					TerminationDate: terminationDate,
-				},
-				StackAccessDetails: &stackAccessDetails{
-					URL:      "https://stack-123.splunkcloud.com",
-					Username: "admin",
-					Password: "generated-password",
-				},
-			}),
+			wantOutput: `ID              stack-123
+Name            my-stack
+SplunkVersion   10.4
+State           RUNNING
+CreatedAt       2026-01-01 00:00:00
+TerminationDate 2026-01-02 00:00:00
+URL             https://stack-123.splunkcloud.com
+Username        admin
+Password        generated-password
+`,
 		},
 		{
 			name:         "success with access details, json",
 			status:       200,
 			outputFormat: outputFormatJSON,
 			body:         stackWithAccessDetails,
-			wantOutput: mustMarshalElementJSON(t, stackDetail{
-				stackSummary: stackSummary{
-					ID:              stackID,
-					Name:            "my-stack",
-					SplunkVersion:   "10.4",
-					State:           stackStateRunning,
-					CreatedAt:       createdAt,
-					TerminationDate: terminationDate,
-				},
-				StackAccessDetails: &stackAccessDetails{
-					URL:      "https://stack-123.splunkcloud.com",
-					Username: "admin",
-					Password: "generated-password",
-				},
-			}),
+			wantOutput: `{
+    "id": "stack-123",
+    "name": "my-stack",
+    "splunkVersion": "10.4",
+    "state": "RUNNING",
+    "createdAt": "2026-01-01T00:00:00Z",
+    "terminationDate": "2026-01-02T00:00:00Z",
+    "stackAccessDetails": {
+        "url": "https://stack-123.splunkcloud.com",
+        "username": "admin",
+        "password": "generated-password"
+    }
+}
+`,
 		},
 		{
 			name:    "401",
