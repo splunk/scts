@@ -39,21 +39,12 @@ func noUseHTTPClient(t *testing.T) *http.Client {
 	return &http.Client{Transport: noUseTransport{t}}
 }
 
-// unsetEnv unsets an environment variable for the duration of the test,
-// restoring its previous value (or absence) afterwards. Unlike
-// t.Setenv(key, ""), this makes os.LookupEnv report the variable as unset
-// rather than set to an empty string.
 func unsetEnv(t *testing.T, key string) {
 	t.Helper()
-	prev, ok := os.LookupEnv(key)
+	t.Setenv(key, "")
 	if err := os.Unsetenv(key); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if ok {
-			_ = os.Setenv(key, prev)
-		}
-	})
 }
 
 func testSetConfigDir(t *testing.T, path string) {
