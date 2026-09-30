@@ -839,7 +839,7 @@ Token: `
 			terminalOperations: []operation{
 				{typ: opTypeStdout, data: loginPreamble},
 				{typ: opTypeStdin, data: "\n"},
-				{typ: opTypeStderr, data: fmt.Sprintf("empty token, aborting\n")},
+				{typ: opTypeStderr, data: "empty token, aborting\n"},
 			},
 			wantExitCode: 1,
 			check: []func(t *testing.T){
@@ -853,7 +853,7 @@ Token: `
 			terminalOperations: []operation{
 				{typ: opTypeStdout, data: loginPreamble},
 				{typ: opTypeStdin, data: " \t\r\n"},
-				{typ: opTypeStderr, data: fmt.Sprintf("empty token, aborting\n")},
+				{typ: opTypeStderr, data: "empty token, aborting\n"},
 			},
 			wantExitCode: 1,
 			check: []func(t *testing.T){

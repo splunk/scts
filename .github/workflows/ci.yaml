@@ -23,6 +23,8 @@ jobs:
           fi
       - name: tidy
         run: go mod tidy -diff
+      - name: lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a
       - name: test
         run: go test ./... -coverprofile=coverage.out
       - name: coverage summary
