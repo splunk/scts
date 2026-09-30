@@ -104,15 +104,15 @@ func TestGetVersions(t *testing.T) {
 		status       int
 		body         any
 		outputFormat outputFormat
-		wantErr      string
-		wantOutput   string
+		wantStderr      string
+		wantStdout   string
 	}{
 		{
 			name:         "success text",
 			status:       200,
 			body:         sctsapi.StackVersionsResponse{Versions: versions},
 			outputFormat: outputFormatText,
-			wantOutput: `BuildVersion ReleaseName Status
+			wantStdout: `BuildVersion ReleaseName Status
 10.4         Twix        released
 10.5+beta    Uno         unreleased
 `,
@@ -122,7 +122,7 @@ func TestGetVersions(t *testing.T) {
 			status:       200,
 			body:         sctsapi.StackVersionsResponse{Versions: versions},
 			outputFormat: outputFormatJSON,
-			wantOutput: `{
+			wantStdout: `{
     "versions": [
         {
             "buildVersion": "10.4",
@@ -142,69 +142,71 @@ func TestGetVersions(t *testing.T) {
 			name:    "401",
 			status:  401,
 			body:    sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
-			wantErr: "unauthorized: invalid bearer token",
+			wantStderr: "unauthorized: invalid bearer token",
 		},
 		{
 			name:    "403",
 			status:  403,
 			body:    sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
-			wantErr: "forbidden: user not whitelisted",
+			wantStderr: "forbidden: user not whitelisted",
 		},
 		{
 			name:    "500",
 			status:  500,
 			body:    sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
-			wantErr: "server error: internal error",
+			wantStderr: "server error: internal error",
 		},
 		{
 			name:    "unexpected status",
 			status:  418,
-			wantErr: "unexpected response status code: 418",
+			wantStderr: "unexpected response status code: 418",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			testSetConfigDir(t, t.TempDir())
+			unsetEnv(t, "SCTS_TOKEN")
+			t.Setenv("SCTS_TOKEN", "test-token")
+
 			server := newTestServer(t, http.MethodGet, "/v1/stacks/versions", tt.status, tt.body)
+			t.Setenv("SCTS_API_URL", server.URL)
 
-			var buf bytes.Buffer
-			s := sctsCLI{
-				apiURL:       server.URL,
-				token:        "test-token",
-				httpClient:   http.DefaultClient,
-				stdout:       &buf,
-				outputFormat: tt.outputFormat,
+			var stdout bytes.Buffer
+			var stderr bytes.Buffer
+
+			args := []string{"test", "stack", "versions"}
+			if tt.outputFormat == outputFormatJSON {
+				args = append(args, "--output", string(outputFormatJSON))
 			}
 
-			err := s.getVersions(t.Context())
+			Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, server.Client())
 
-			if tt.wantErr == "" {
-				if err != nil {
-					t.Fatalf("getVersions() error = %v; want nil", err)
+			if got := stderr.String(); tt.wantStderr == "" {
+				if got != "" {
+					t.Errorf("stderr = %q; want nil", got)
 				}
-			} else if err == nil || err.Error() != tt.wantErr {
-				t.Errorf("getVersions() error = %v; want %q", err, tt.wantErr)
+			} else if got != tt.wantStderr {
+				t.Errorf("stderr = %q; want %q", got, tt.wantStderr)
 			}
 
-			if got := buf.String(); got != tt.wantOutput {
-				t.Errorf("stdout = %q; want %q", got, tt.wantOutput)
+			if got := stdout.String(); got != tt.wantStdout {
+				t.Errorf("stdout = %q; want %q", got, tt.wantStdout)
 			}
 		})
 	}
 
 	t.Run("missing token", func(t *testing.T) {
-		var buf bytes.Buffer
-		s := sctsCLI{
-			apiURL:     "http://unused.invalid",
-			token:      "",
-			httpClient: noUseHTTPClient(t),
-			stdout:     &buf,
-		}
+		testSetConfigDir(t, t.TempDir())
+		unsetEnv(t, "SCTS_TOKEN")
 
-		err := s.getVersions(t.Context())
-		wantErr := "no access token configured; set SCTS_TOKEN or run `scts login`"
-		if err == nil || err.Error() != wantErr {
-			t.Errorf("getVersions() error = %v; want %q", err, wantErr)
+		var stdout, stderr bytes.Buffer
+		args := []string{"test", "stack", "versions"}
+		Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+
+		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`"
+		if got := stderr.String(); got != wantStderr {
+			t.Errorf("stderr = %q; want %q", got, wantStderr)
 		}
 	})
 }
@@ -236,15 +238,15 @@ func TestListStacks(t *testing.T) {
 		status       int
 		body         any
 		outputFormat outputFormat
-		wantErr      string
-		wantOutput   string
+		wantStderr   string
+		wantStdout   string
 	}{
 		{
 			name:         "success text",
 			status:       200,
 			body:         sctsapi.StackListResponse{Stacks: stacks},
 			outputFormat: outputFormatText,
-			wantOutput: `ID      Name         SplunkVersion State   CreatedAt           TerminationDate
+			wantStdout: `ID      Name         SplunkVersion State   CreatedAt           TerminationDate
 stack-1 first-stack  10.4          RUNNING 2026-01-01 00:00:00 2026-01-02 00:00:00
 stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:00
 `,
@@ -254,7 +256,7 @@ stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:
 			status:       200,
 			body:         sctsapi.StackListResponse{Stacks: stacks},
 			outputFormat: outputFormatJSON,
-			wantOutput: `{
+			wantStdout: `{
     "stacks": [
         {
             "id": "stack-1",
@@ -277,72 +279,74 @@ stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:
 `,
 		},
 		{
-			name:    "401",
-			status:  401,
-			body:    sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
-			wantErr: "unauthorized: invalid bearer token",
+			name:       "401",
+			status:     401,
+			body:       sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
+			wantStderr: "unauthorized: invalid bearer token",
 		},
 		{
-			name:    "403",
-			status:  403,
-			body:    sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
-			wantErr: "forbidden: user not whitelisted",
+			name:       "403",
+			status:     403,
+			body:       sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
+			wantStderr: "forbidden: user not whitelisted",
 		},
 		{
-			name:    "500",
-			status:  500,
-			body:    sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
-			wantErr: "server error: internal error",
+			name:       "500",
+			status:     500,
+			body:       sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
+			wantStderr: "server error: internal error",
 		},
 		{
-			name:    "unexpected status",
-			status:  418,
-			wantErr: "unexpected response status code: 418",
+			name:       "unexpected status",
+			status:     418,
+			wantStderr: "unexpected response status code: 418",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			testSetConfigDir(t, t.TempDir())
+			unsetEnv(t, "SCTS_TOKEN")
+			t.Setenv("SCTS_TOKEN", "test-token")
+
 			server := newTestServer(t, http.MethodGet, "/v1/stacks", tt.status, tt.body)
+			t.Setenv("SCTS_API_URL", server.URL)
 
-			var buf bytes.Buffer
-			s := sctsCLI{
-				apiURL:       server.URL,
-				token:        "test-token",
-				httpClient:   http.DefaultClient,
-				stdout:       &buf,
-				outputFormat: tt.outputFormat,
+			var stdout bytes.Buffer
+			var stderr bytes.Buffer
+
+			args := []string{"test", "stack", "list"}
+			if tt.outputFormat == outputFormatJSON {
+				args = append(args, "--output", string(outputFormatJSON))
 			}
 
-			err := s.listStacks(t.Context())
+			Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, server.Client())
 
-			if tt.wantErr == "" {
-				if err != nil {
-					t.Fatalf("listStacks() error = %v; want nil", err)
+			if got := stderr.String(); tt.wantStderr == "" {
+				if got != "" {
+					t.Errorf("stderr = %q; want nil", got)
 				}
-			} else if err == nil || err.Error() != tt.wantErr {
-				t.Errorf("listStacks() error = %v; want %q", err, tt.wantErr)
+			} else if got != tt.wantStderr {
+				t.Errorf("stderr = %q; want %q", got, tt.wantStderr)
 			}
 
-			if got := buf.String(); got != tt.wantOutput {
-				t.Errorf("stdout = %q; want %q", got, tt.wantOutput)
+			if got := stdout.String(); got != tt.wantStdout {
+				t.Errorf("stdout = %q; want %q", got, tt.wantStdout)
 			}
 		})
 	}
 
 	t.Run("missing token", func(t *testing.T) {
-		var buf bytes.Buffer
-		s := sctsCLI{
-			apiURL:     "http://unused.invalid",
-			token:      "",
-			httpClient: noUseHTTPClient(t),
-			stdout:     &buf,
-		}
+		testSetConfigDir(t, t.TempDir())
+		unsetEnv(t, "SCTS_TOKEN")
 
-		err := s.listStacks(t.Context())
-		wantErr := "no access token configured; set SCTS_TOKEN or run `scts login`"
-		if err == nil || err.Error() != wantErr {
-			t.Errorf("listStacks() error = %v; want %q", err, wantErr)
+		var stdout, stderr bytes.Buffer
+		args := []string{"test", "stack", "list"}
+		Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+
+		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`"
+		if got := stderr.String(); got != wantStderr {
+			t.Errorf("stderr = %q; want %q", got, wantStderr)
 		}
 	})
 }
@@ -381,15 +385,15 @@ func TestGetStack(t *testing.T) {
 		status       int
 		body         any
 		outputFormat outputFormat
-		wantErr      string
-		wantOutput   string
+		wantStderr   string
+		wantStdout   string
 	}{
 		{
 			name:         "success without access details, text",
 			status:       200,
 			outputFormat: outputFormatText,
 			body:         stackWithoutAccessDetails,
-			wantOutput: `ID              stack-123
+			wantStdout: `ID              stack-123
 Name            my-stack
 SplunkVersion   10.4
 State           RUNNING
@@ -402,7 +406,7 @@ TerminationDate 2026-01-02 00:00:00
 			status:       200,
 			outputFormat: outputFormatJSON,
 			body:         stackWithoutAccessDetails,
-			wantOutput: `{
+			wantStdout: `{
     "id": "stack-123",
     "name": "my-stack",
     "splunkVersion": "10.4",
@@ -417,7 +421,7 @@ TerminationDate 2026-01-02 00:00:00
 			status:       200,
 			outputFormat: outputFormatText,
 			body:         stackWithAccessDetails,
-			wantOutput: `ID              stack-123
+			wantStdout: `ID              stack-123
 Name            my-stack
 SplunkVersion   10.4
 State           RUNNING
@@ -433,7 +437,7 @@ Password        generated-password
 			status:       200,
 			outputFormat: outputFormatJSON,
 			body:         stackWithAccessDetails,
-			wantOutput: `{
+			wantStdout: `{
     "id": "stack-123",
     "name": "my-stack",
     "splunkVersion": "10.4",
@@ -449,78 +453,80 @@ Password        generated-password
 `,
 		},
 		{
-			name:    "401",
-			status:  401,
-			body:    sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
-			wantErr: "unauthorized: invalid bearer token",
+			name:       "401",
+			status:     401,
+			body:       sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
+			wantStderr: "unauthorized: invalid bearer token",
 		},
 		{
-			name:    "403",
-			status:  403,
-			body:    sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
-			wantErr: "forbidden: user not whitelisted",
+			name:       "403",
+			status:     403,
+			body:       sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
+			wantStderr: "forbidden: user not whitelisted",
 		},
 		{
-			name:    "404",
-			status:  404,
-			body:    sctsapi.ServiceError{Code: "NotFound", Message: "stack does not exist"},
-			wantErr: "not found: stack does not exist",
+			name:       "404",
+			status:     404,
+			body:       sctsapi.ServiceError{Code: "NotFound", Message: "stack does not exist"},
+			wantStderr: "not found: stack does not exist",
 		},
 		{
-			name:    "500",
-			status:  500,
-			body:    sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
-			wantErr: "server error: internal error",
+			name:       "500",
+			status:     500,
+			body:       sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
+			wantStderr: "server error: internal error",
 		},
 		{
-			name:    "unexpected status",
-			status:  418,
-			wantErr: "unexpected response status code: 418",
+			name:       "unexpected status",
+			status:     418,
+			wantStderr: "unexpected response status code: 418",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			testSetConfigDir(t, t.TempDir())
+			unsetEnv(t, "SCTS_TOKEN")
+			t.Setenv("SCTS_TOKEN", "test-token")
+
 			server := newTestServer(t, http.MethodGet, fmt.Sprintf("/v1/stacks/%s", stackID), tt.status, tt.body)
+			t.Setenv("SCTS_API_URL", server.URL)
 
-			var buf bytes.Buffer
-			s := sctsCLI{
-				apiURL:       server.URL,
-				token:        "test-token",
-				httpClient:   http.DefaultClient,
-				stdout:       &buf,
-				outputFormat: tt.outputFormat,
+			var stdout bytes.Buffer
+			var stderr bytes.Buffer
+
+			args := []string{"test", "stack", "get", stackID}
+			if tt.outputFormat == outputFormatJSON {
+				args = append(args, "--output", string(outputFormatJSON))
 			}
 
-			err := s.getStack(t.Context(), stackID)
+			Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, server.Client())
 
-			if tt.wantErr == "" {
-				if err != nil {
-					t.Fatalf("getStack() error = %v; want nil", err)
+			if got := stderr.String(); tt.wantStderr == "" {
+				if got != "" {
+					t.Errorf("stderr = %q; want nil", got)
 				}
-			} else if err == nil || err.Error() != tt.wantErr {
-				t.Errorf("getStack() error = %v; want %q", err, tt.wantErr)
+			} else if got != tt.wantStderr {
+				t.Errorf("stderr = %q; want %q", got, tt.wantStderr)
 			}
 
-			if got := buf.String(); got != tt.wantOutput {
-				t.Errorf("stdout = %q; want %q", got, tt.wantOutput)
+			if got := stdout.String(); got != tt.wantStdout {
+				t.Errorf("stdout = %q; want %q", got, tt.wantStdout)
 			}
 		})
 	}
 
 	t.Run("missing token", func(t *testing.T) {
-		var buf bytes.Buffer
-		s := sctsCLI{
-			apiURL:     "http://unused.invalid",
-			token:      "",
-			httpClient: noUseHTTPClient(t),
-			stdout:     &buf,
-		}
+		testSetConfigDir(t, t.TempDir())
+		unsetEnv(t, "SCTS_TOKEN")
 
-		err := s.getStack(t.Context(), stackID)
-		wantErr := "no access token configured; set SCTS_TOKEN or run `scts login`"
-		if err == nil || err.Error() != wantErr {
-			t.Errorf("getStack() error = %v; want %q", err, wantErr)
+		var stdout, stderr bytes.Buffer
+		args := []string{"test", "stack", "get", stackID}
+		Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
+
+		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`"
+		if got := stderr.String(); got != wantStderr {
+			t.Errorf("stderr = %q; want %q", got, wantStderr)
 		}
 	})
 }
