@@ -24,4 +24,12 @@ jobs:
       - name: tidy
         run: go mod tidy -diff
       - name: test
-        run: go test ./...
+        run: go test ./... -coverprofile=coverage.out
+      - name: coverage summary
+        if: always()
+        run: |
+          grep -vE 'internal/sctsapi/gen.go:' coverage.out > coverage.filtered.out
+          echo "## Coverage" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          go tool cover -func=coverage.filtered.out | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
