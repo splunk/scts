@@ -93,6 +93,7 @@ scts [<subcommand> ...] --help
 go run ./cmd/scts --help   # Run SCTS CLI
 go test ./...              # Run entire test suite
 make generate-sctsapi      # Download latest openapi.json and regenerate the API client.
+make lint                  # Run golangci-lint
 ```
 
 ### Architecture

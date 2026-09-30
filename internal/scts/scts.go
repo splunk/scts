@@ -480,7 +480,7 @@ Token: `
 	if err != nil {
 		return fmt.Errorf("reading config file: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	var config fileConfig
 	if err := json.UnmarshalDecode(jsontext.NewDecoder(f), &config); err != nil {

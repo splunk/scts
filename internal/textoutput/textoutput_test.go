@@ -273,7 +273,7 @@ func TestPanics(t *testing.T) {
 
 	t.Run("duplicated field names", func(t *testing.T) {
 		mustPanic(t, func() {
-			MarshalElement(io.Discard, struct {
+			_ = MarshalElement(io.Discard, struct {
 				Foo string `text:"name"`
 				Bar string `text:"name"`
 			}{})
@@ -282,7 +282,7 @@ func TestPanics(t *testing.T) {
 
 	t.Run("duplicated field names with embed", func(t *testing.T) {
 		mustPanic(t, func() {
-			MarshalElement(io.Discard, struct {
+			_ = MarshalElement(io.Discard, struct {
 				Foo string
 				Bar struct {
 					Foo string
@@ -293,13 +293,13 @@ func TestPanics(t *testing.T) {
 
 	t.Run("invalid type", func(t *testing.T) {
 		mustPanic(t, func() {
-			MarshalElement(io.Discard, struct{ Foo []string }{})
+			_ = MarshalElement(io.Discard, struct{ Foo []string }{})
 		})
 	})
 
 	t.Run("non-embedded struct", func(t *testing.T) {
 		mustPanic(t, func() {
-			MarshalElement(io.Discard, struct{ Inner struct{ Foo string } }{})
+			_ = MarshalElement(io.Discard, struct{ Inner struct{ Foo string } }{})
 		})
 	})
 }
