@@ -104,7 +104,7 @@ func TestGetVersions(t *testing.T) {
 		status       int
 		body         any
 		outputFormat outputFormat
-		wantStderr      string
+		wantStderr   string
 		wantStdout   string
 	}{
 		{
@@ -139,27 +139,27 @@ func TestGetVersions(t *testing.T) {
 `,
 		},
 		{
-			name:    "401",
-			status:  401,
-			body:    sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
-			wantStderr: "unauthorized: invalid bearer token",
+			name:       "401",
+			status:     401,
+			body:       sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
+			wantStderr: "unauthorized: invalid bearer token\n",
 		},
 		{
-			name:    "403",
-			status:  403,
-			body:    sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
-			wantStderr: "forbidden: user not whitelisted",
+			name:       "403",
+			status:     403,
+			body:       sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
+			wantStderr: "forbidden: user not whitelisted\n",
 		},
 		{
-			name:    "500",
-			status:  500,
-			body:    sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
-			wantStderr: "server error: internal error",
+			name:       "500",
+			status:     500,
+			body:       sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
+			wantStderr: "server error: internal error\n",
 		},
 		{
-			name:    "unexpected status",
-			status:  418,
-			wantStderr: "unexpected response status code: 418",
+			name:       "unexpected status",
+			status:     418,
+			wantStderr: "unexpected response status code: 418\n",
 		},
 	}
 
@@ -204,7 +204,7 @@ func TestGetVersions(t *testing.T) {
 		args := []string{"test", "stack", "versions"}
 		Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
 
-		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`"
+		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`\n"
 		if got := stderr.String(); got != wantStderr {
 			t.Errorf("stderr = %q; want %q", got, wantStderr)
 		}
@@ -282,24 +282,24 @@ stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:
 			name:       "401",
 			status:     401,
 			body:       sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
-			wantStderr: "unauthorized: invalid bearer token",
+			wantStderr: "unauthorized: invalid bearer token\n",
 		},
 		{
 			name:       "403",
 			status:     403,
 			body:       sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
-			wantStderr: "forbidden: user not whitelisted",
+			wantStderr: "forbidden: user not whitelisted\n",
 		},
 		{
 			name:       "500",
 			status:     500,
 			body:       sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
-			wantStderr: "server error: internal error",
+			wantStderr: "server error: internal error\n",
 		},
 		{
 			name:       "unexpected status",
 			status:     418,
-			wantStderr: "unexpected response status code: 418",
+			wantStderr: "unexpected response status code: 418\n",
 		},
 	}
 
@@ -344,7 +344,7 @@ stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:
 		args := []string{"test", "stack", "list"}
 		Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
 
-		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`"
+		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`\n"
 		if got := stderr.String(); got != wantStderr {
 			t.Errorf("stderr = %q; want %q", got, wantStderr)
 		}
@@ -456,30 +456,30 @@ Password        generated-password
 			name:       "401",
 			status:     401,
 			body:       sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
-			wantStderr: "unauthorized: invalid bearer token",
+			wantStderr: "unauthorized: invalid bearer token\n",
 		},
 		{
 			name:       "403",
 			status:     403,
 			body:       sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
-			wantStderr: "forbidden: user not whitelisted",
+			wantStderr: "forbidden: user not whitelisted\n",
 		},
 		{
 			name:       "404",
 			status:     404,
 			body:       sctsapi.ServiceError{Code: "NotFound", Message: "stack does not exist"},
-			wantStderr: "not found: stack does not exist",
+			wantStderr: "not found: stack does not exist\n",
 		},
 		{
 			name:       "500",
 			status:     500,
 			body:       sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
-			wantStderr: "server error: internal error",
+			wantStderr: "server error: internal error\n",
 		},
 		{
 			name:       "unexpected status",
 			status:     418,
-			wantStderr: "unexpected response status code: 418",
+			wantStderr: "unexpected response status code: 418\n",
 		},
 	}
 
@@ -524,7 +524,7 @@ Password        generated-password
 		args := []string{"test", "stack", "get", stackID}
 		Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
 
-		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`"
+		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`\n"
 		if got := stderr.String(); got != wantStderr {
 			t.Errorf("stderr = %q; want %q", got, wantStderr)
 		}
