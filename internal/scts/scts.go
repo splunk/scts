@@ -422,17 +422,17 @@ func (s *sctsCLI) getVersions(ctx context.Context) error {
 		return err
 	}
 
-	switch resp.StatusCode() {
-	case 200:
-		if err := writeSlice(s.stdout, s.outputFormat, resp.GetJSON200().Versions); err != nil {
+	switch {
+	case resp.JSON200 != nil:
+		if err := writeSlice(s.stdout, s.outputFormat, resp.JSON200.Versions); err != nil {
 			return err
 		}
-	case 401:
-		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
-	case 403:
-		return fmt.Errorf("forbidden: %v", resp.GetJSON403().Message)
-	case 500:
-		return fmt.Errorf("server error: %v", resp.GetJSON500().Message)
+	case resp.JSON401 != nil:
+		return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+	case resp.JSON403 != nil:
+		return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+	case resp.JSON500 != nil:
+		return fmt.Errorf("server error: %v", resp.JSON500.Message)
 	default:
 		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
 	}
@@ -469,17 +469,17 @@ func (s *sctsCLI) listStacks(ctx context.Context) error {
 		return err
 	}
 
-	switch resp.StatusCode() {
-	case 200:
-		if err := writeSlice(s.stdout, s.outputFormat, resp.GetJSON200().Stacks); err != nil {
+	switch {
+	case resp.JSON200 != nil:
+		if err := writeSlice(s.stdout, s.outputFormat, resp.JSON200.Stacks); err != nil {
 			return err
 		}
-	case 401:
-		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
-	case 403:
-		return fmt.Errorf("forbidden: %v", resp.GetJSON403().Message)
-	case 500:
-		return fmt.Errorf("server error: %v", resp.GetJSON500().Message)
+	case resp.JSON401 != nil:
+		return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+	case resp.JSON403 != nil:
+		return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+	case resp.JSON500 != nil:
+		return fmt.Errorf("server error: %v", resp.JSON500.Message)
 	default:
 		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
 	}
@@ -502,9 +502,9 @@ func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 		return err
 	}
 
-	switch resp.StatusCode() {
-	case 200:
-		stackResp := resp.GetJSON200()
+	switch {
+	case resp.JSON200 != nil:
+		stackResp := resp.JSON200
 
 		stack := stackDetail{
 			stackSummary: stackSummary{
@@ -526,14 +526,14 @@ func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 		if err := writeElement(s.stdout, s.outputFormat, stack); err != nil {
 			return err
 		}
-	case 401:
-		return fmt.Errorf("unauthorized: %v", resp.GetJSON401().Message)
-	case 403:
-		return fmt.Errorf("forbidden: %v", resp.GetJSON403().Message)
-	case 404:
-		return fmt.Errorf("not found: %v", resp.GetJSON404().Message)
-	case 500:
-		return fmt.Errorf("server error: %v", resp.GetJSON500().Message)
+	case resp.JSON401 != nil:
+		return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+	case resp.JSON403 != nil:
+		return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+	case resp.JSON404 != nil:
+		return fmt.Errorf("not found: %v", resp.JSON404.Message)
+	case resp.JSON500 != nil:
+		return fmt.Errorf("server error: %v", resp.JSON500.Message)
 	default:
 		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
 	}
