@@ -71,7 +71,7 @@ func mustMarshalElement[T any](t *testing.T, val T) string {
 
 // mustMarshalSliceJSON renders vals the same way writeSlice's json format
 // does, for use as a literal wantOutput value in table-driven tests.
-func mustMarshalSliceJSON[T any](t *testing.T, vals []T) string {
+func mustMarshalSliceJSON[S ~[]T, T any](t *testing.T, vals S) string {
 	t.Helper()
 
 	var buf bytes.Buffer
@@ -99,6 +99,11 @@ func TestGetVersions(t *testing.T) {
 		{BuildVersion: "10.5+beta", ReleaseName: "Uno", Status: sctsapi.Unreleased},
 	}
 
+	wantVersions := []splunkVersionResult{
+		{BuildVersion: "10.4", ReleaseName: "Twix", Status: splunkVersionStatusReleased},
+		{BuildVersion: "10.5+beta", ReleaseName: "Uno", Status: splunkVersionStatusUnreleased},
+	}
+
 	tests := []struct {
 		name         string
 		status       int
@@ -112,14 +117,14 @@ func TestGetVersions(t *testing.T) {
 			status:       200,
 			body:         sctsapi.StackVersionsResponse{Versions: versions},
 			outputFormat: outputFormatText,
-			wantOutput:   mustMarshalSlice(t, versions),
+			wantOutput:   mustMarshalSlice(t, wantVersions),
 		},
 		{
 			name:         "success json",
 			status:       200,
 			body:         sctsapi.StackVersionsResponse{Versions: versions},
 			outputFormat: outputFormatJSON,
-			wantOutput:   mustMarshalSliceJSON(t, versions),
+			wantOutput:   mustMarshalSliceJSON(t, splunkVersionsResult(wantVersions)),
 		},
 		{
 			name:    "401",
@@ -214,6 +219,24 @@ func TestListStacks(t *testing.T) {
 		},
 	}
 
+	wantStacks := []stackSummary{
+		{
+			ID:              "stack-1",
+			Name:            "first-stack",
+			SplunkVersion:   "10.4",
+			State:           stackStateRunning,
+			CreatedAt:       createdAt,
+			TerminationDate: terminationDate,
+		}, {
+			ID:              "stack-2",
+			Name:            "second-stack",
+			SplunkVersion:   "10.2",
+			State:           stackStateError,
+			CreatedAt:       createdAt,
+			TerminationDate: terminationDate,
+		},
+	}
+
 	tests := []struct {
 		name         string
 		status       int
@@ -227,14 +250,14 @@ func TestListStacks(t *testing.T) {
 			status:       200,
 			body:         sctsapi.StackListResponse{Stacks: stacks},
 			outputFormat: outputFormatText,
-			wantOutput:   mustMarshalSlice(t, stacks),
+			wantOutput:   mustMarshalSlice(t, wantStacks),
 		},
 		{
 			name:         "success json",
 			status:       200,
 			body:         sctsapi.StackListResponse{Stacks: stacks},
 			outputFormat: outputFormatJSON,
-			wantOutput:   mustMarshalSliceJSON(t, stacks),
+			wantOutput:   mustMarshalSliceJSON(t, stackListResult(wantStacks)),
 		},
 		{
 			name:    "401",
