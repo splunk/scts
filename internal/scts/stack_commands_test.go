@@ -1,7 +1,6 @@
 package scts
 
 import (
-	"bytes"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -165,14 +164,13 @@ func TestGetVersions(t *testing.T) {
 		testSetConfigDir(t, t.TempDir())
 		unsetEnv(t, "SCTS_TOKEN")
 
-		var stdout, stderr bytes.Buffer
+		stdin, stdout, stderr, end := testTerminal(t, []operation{{
+			typ:  opTypeStderr,
+			data: "no access token configured; set SCTS_TOKEN or run `scts login`\n",
+		}})
 		args := []string{"test", "stack", "versions"}
-		exitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-
-		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`\n"
-		if got := stderr.String(); got != wantStderr {
-			t.Errorf("stderr = %q; want %q", got, wantStderr)
-		}
+		exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, noUseHTTPClient(t))
+		end()
 
 		const wantExitCode = 1
 		if exitCode != wantExitCode {
@@ -324,14 +322,13 @@ stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:
 		testSetConfigDir(t, t.TempDir())
 		unsetEnv(t, "SCTS_TOKEN")
 
-		var stdout, stderr bytes.Buffer
+		stdin, stdout, stderr, end := testTerminal(t, []operation{{
+			typ:  opTypeStderr,
+			data: "no access token configured; set SCTS_TOKEN or run `scts login`\n",
+		}})
 		args := []string{"test", "stack", "list"}
-		exitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-
-		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`\n"
-		if got := stderr.String(); got != wantStderr {
-			t.Errorf("stderr = %q; want %q", got, wantStderr)
-		}
+		exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, noUseHTTPClient(t))
+		end()
 
 		const wantExitCode = 1
 		if exitCode != wantExitCode {
@@ -535,14 +532,13 @@ Password        generated-password
 		testSetConfigDir(t, t.TempDir())
 		unsetEnv(t, "SCTS_TOKEN")
 
-		var stdout, stderr bytes.Buffer
+		stdin, stdout, stderr, end := testTerminal(t, []operation{{
+			typ:  opTypeStderr,
+			data: "no access token configured; set SCTS_TOKEN or run `scts login`\n",
+		}})
 		args := []string{"test", "stack", "get", stackID}
-		exitCode := Run(t.Context(), "test-version", args, noUseReader{t}, &stdout, &stderr, noUseHTTPClient(t))
-
-		wantStderr := "no access token configured; set SCTS_TOKEN or run `scts login`\n"
-		if got := stderr.String(); got != wantStderr {
-			t.Errorf("stderr = %q; want %q", got, wantStderr)
-		}
+		exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, noUseHTTPClient(t))
+		end()
 
 		const wantExitCode = 1
 		if exitCode != wantExitCode {
