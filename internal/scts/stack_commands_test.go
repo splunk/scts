@@ -45,54 +45,6 @@ func newTestServer(t *testing.T, wantMethod, wantPath string, status int, body a
 	return server
 }
 
-// mustMarshalSlice renders vals the same way writeSlice's text format does,
-// for use as a literal wantOutput value in table-driven tests.
-func mustMarshalSlice[T any](t *testing.T, vals []T) string {
-	t.Helper()
-
-	var buf bytes.Buffer
-	if err := textoutput.MarshalSlice(&buf, vals); err != nil {
-		t.Fatal(err)
-	}
-	return buf.String()
-}
-
-// mustMarshalElement renders val the same way writeElement's text format
-// does, for use as a literal wantOutput value in table-driven tests.
-func mustMarshalElement[T any](t *testing.T, val T) string {
-	t.Helper()
-
-	var buf bytes.Buffer
-	if err := textoutput.MarshalElement(&buf, val); err != nil {
-		t.Fatal(err)
-	}
-	return buf.String()
-}
-
-// mustMarshalSliceJSON renders vals the same way writeSlice's json format
-// does, for use as a literal wantOutput value in table-driven tests.
-func mustMarshalSliceJSON[S ~[]T, T any](t *testing.T, vals S) string {
-	t.Helper()
-
-	var buf bytes.Buffer
-	if err := writeSlice(&buf, outputFormatJSON, vals); err != nil {
-		t.Fatal(err)
-	}
-	return buf.String()
-}
-
-// mustMarshalElementJSON renders val the same way writeElement's json format
-// does, for use as a literal wantOutput value in table-driven tests.
-func mustMarshalElementJSON[T any](t *testing.T, val T) string {
-	t.Helper()
-
-	var buf bytes.Buffer
-	if err := writeElement(&buf, outputFormatJSON, val); err != nil {
-		t.Fatal(err)
-	}
-	return buf.String()
-}
-
 func TestGetVersions(t *testing.T) {
 	versions := []sctsapi.SplunkVersion{
 		{BuildVersion: "10.4", ReleaseName: "Twix", Status: sctsapi.Released},
