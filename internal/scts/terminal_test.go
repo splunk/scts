@@ -88,9 +88,9 @@ type testTerminalWriter struct {
 }
 
 func (t *testTerminalWriter) Write(buf []byte) (int, error) {
-	// text/tabwriter.Flush always issues a trailing zero byte-length Write to 
-	// the writer. It has no observable effect, so skip matching it against an 
-	// operation rather than requiring every text-output test case to declare 
+	// text/tabwriter.Flush always issues a trailing zero byte-length Write to
+	// the writer. It has no observable effect, so skip matching it against an
+	// operation rather than requiring every text-output test case to declare
 	// an empty op for it.
 	if len(buf) == 0 {
 		return 0, nil
