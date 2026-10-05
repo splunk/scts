@@ -96,6 +96,14 @@ make generate-sctsapi      # Download latest openapi.json and regenerate the API
 make lint                  # Run golangci-lint
 ```
 
+### Pre-commit checks (optional)
+
+Install `golangci-lint`, then enable the tracked Git hook:
+
+```sh
+make install-hooks
+```
+
 ### Architecture
 
 - `cmd/scts` — binary entrypoint, delegates to `internal/scts`.
@@ -120,4 +128,3 @@ or larger changes, consider [opening a feature request issue](https://github.com
 to discuss the idea and reach consensus with the team before investing time in implementation.
 
 Before submitting, please make sure you have signed the [Splunk CLA](https://www.splunk.com/en_us/form/contributions.html).
-
