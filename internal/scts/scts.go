@@ -213,6 +213,9 @@ func Run(
 							if c.Args().Len() != 0 {
 								return fmt.Errorf("unexpected argument: %v", c.Args().First())
 							}
+							if sctsCLI.token == "" {
+								return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
+							}
 							return wrapInCommandError(sctsCLI.getVersions(ctx))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
@@ -246,6 +249,11 @@ func Run(
 							if c.Args().Len() != 0 {
 								return fmt.Errorf("unexpected argument: %v", c.Args().First())
 							}
+
+							if sctsCLI.token == "" {
+								return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
+							}
+
 							return wrapInCommandError(sctsCLI.createStack(flags.wait, flags.splunkVersion))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
@@ -284,6 +292,10 @@ func Run(
 								return fmt.Errorf("missing stack-id argument")
 							}
 
+							if sctsCLI.token == "" {
+								return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
+							}
+
 							return wrapInCommandError(sctsCLI.deleteStack(cmdArgs.id, flags.wait, !flags.yes))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
@@ -298,6 +310,11 @@ func Run(
 							if c.Args().Len() != 0 {
 								return fmt.Errorf("unexpected argument: %v", c.Args().First())
 							}
+
+							if sctsCLI.token == "" {
+								return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
+							}
+
 							return wrapInCommandError(sctsCLI.listStacks(ctx))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
@@ -322,6 +339,10 @@ func Run(
 
 							if cmdArgs.id == "" {
 								return fmt.Errorf("missing stack-id argument")
+							}
+
+							if sctsCLI.token == "" {
+								return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
 							}
 
 							return wrapInCommandError(sctsCLI.getStack(ctx, cmdArgs.id))
@@ -397,21 +418,7 @@ func (s *sctsCLI) apiClient() (*sctsapi.ClientWithResponses, error) {
 	return c, nil
 }
 
-// requireToken returns an error if no access token has been resolved from
-// SCTS_TOKEN or the config file's auth.token. The error message never
-// includes the token value.
-func (s *sctsCLI) requireToken() error {
-	if s.token == "" {
-		return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
-	}
-	return nil
-}
-
 func (s *sctsCLI) getVersions(ctx context.Context) error {
-	if err := s.requireToken(); err != nil {
-		return err
-	}
-
 	apiClient, err := s.apiClient()
 	if err != nil {
 		return err
@@ -450,25 +457,15 @@ func (s *sctsCLI) getVersions(ctx context.Context) error {
 }
 
 func (s *sctsCLI) createStack(wait bool, version splunkVersion) error {
-	if err := s.requireToken(); err != nil {
-		return err
-	}
 	return nil // TODO: implement
 }
 
 // TODO: how output mode should behave here? Should we disallow --yes when output format != text, or make --yes implicit?
 func (s *sctsCLI) deleteStack(id string, wait, confirm bool) error {
-	if err := s.requireToken(); err != nil {
-		return err
-	}
 	return nil // TODO: implement
 }
 
 func (s *sctsCLI) listStacks(ctx context.Context) error {
-	if err := s.requireToken(); err != nil {
-		return err
-	}
-
 	apiClient, err := s.apiClient()
 	if err != nil {
 		return err
@@ -509,10 +506,6 @@ func (s *sctsCLI) listStacks(ctx context.Context) error {
 }
 
 func (s *sctsCLI) getStack(ctx context.Context, id string) error {
-	if err := s.requireToken(); err != nil {
-		return err
-	}
-
 	apiClient, err := s.apiClient()
 	if err != nil {
 		return err
