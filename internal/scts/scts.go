@@ -235,9 +235,10 @@ func Run(
 							&cli.StringFlag{
 								Name: "splunk-version",
 								Usage: fmt.Sprintf(
-									"stack version to provision; %v, %v or version returned by `%v stack versions`",
+									"stack version to provision; %v, %v, %v or version returned by `%v stack versions`",
 									splunkVersionLatest,
-									splunkVersionLatestUnreleased,
+									splunkVersionBeta,
+									splunkVersionBetaThenLatest,
 									name,
 								),
 								DefaultText: string(splunkVersionLatest),
@@ -254,7 +255,7 @@ func Run(
 								return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
 							}
 
-							return wrapInCommandError(sctsCLI.createStack(flags.wait, flags.splunkVersion))
+							return wrapInCommandError(sctsCLI.createStack(ctx, flags.wait, flags.splunkVersion))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -456,8 +457,177 @@ func (s *sctsCLI) getVersions(ctx context.Context) error {
 	return nil
 }
 
-func (s *sctsCLI) createStack(wait bool, version splunkVersion) error {
-	return nil // TODO: implement
+func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVersion) error {
+	apiClient, err := s.apiClient()
+	if err != nil {
+		return err
+	}
+
+	var req sctsapi.CreateStackRequest
+	switch version {
+	case splunkVersionLatest:
+		req.SplunkVersion = nil // Use latest stable.
+	case splunkVersionBeta, splunkVersionBetaThenLatest:
+		resp, err := apiClient.ListStackVersionsWithResponse(ctx)
+		if err != nil {
+			return err
+		}
+		switch {
+		case resp.JSON200 != nil:
+			if len(resp.JSON200.Versions) == 0 {
+				return errors.New("SCTS API did not return any supported stack versions")
+			}
+			if resp.JSON200.Versions[0].Status == sctsapi.Unreleased {
+				req.SplunkVersion = &resp.JSON200.Versions[0].BuildVersion // Beta release available, use it.
+			} else if version == splunkVersionBetaThenLatest {
+				req.SplunkVersion = nil // No beta release avail at this time, request latest stable version.
+			} else {
+				// TODO: error code
+				return fmt.Errorf("no beta release available at this time")
+			}
+		case resp.JSON401 != nil:
+			return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+		case resp.JSON403 != nil:
+			return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+		case resp.JSON500 != nil:
+			return fmt.Errorf("server error: %v", resp.JSON500.Message)
+		default:
+			return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
+		}
+	default:
+		req.SplunkVersion = new(string(version)) // Explicit version requested.
+	}
+
+	resp, err := apiClient.CreateStackWithResponse(ctx, req)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case resp.JSON202 != nil:
+		summary := stackSummary{
+			ID:              resp.JSON202.Id,
+			Name:            resp.JSON202.Name,
+			SplunkVersion:   resp.JSON202.SplunkVersion,
+			State:           stackState(resp.JSON202.State),
+			CreatedAt:       resp.JSON202.CreatedAt,
+			TerminationDate: resp.JSON202.TerminationDate,
+		}
+		if !wait {
+			return writeElement(s.stdout, s.outputFormat, summary)
+		}
+
+		if s.outputFormat == outputFormatText && summary.State == stackStateCreating {
+			if _, err = io.WriteString(s.stdout, "Stack creation scheduled\n"); err != nil {
+				return err
+			}
+			if err := writeElement(s.stdout, outputFormatText, summary); err != nil {
+				return err
+			}
+			if _, err = io.WriteString(s.stdout, "Waiting for stack to be in RUNNING state\n"); err != nil {
+				return err
+			}
+		}
+
+		queryStackDetail := func(id string) (stackDetail, error) {
+			resp, err := apiClient.GetStackWithResponse(ctx, id)
+			if err != nil {
+				return stackDetail{}, err
+			}
+			switch {
+			case resp.JSON200 != nil:
+				detail := stackDetail{
+					stackSummary: stackSummary{
+						ID:              resp.JSON200.Id,
+						Name:            resp.JSON200.Name,
+						SplunkVersion:   resp.JSON200.SplunkVersion,
+						State:           stackState(resp.JSON200.State),
+						CreatedAt:       resp.JSON200.CreatedAt,
+						TerminationDate: resp.JSON200.TerminationDate,
+					},
+				}
+				if resp.JSON200.StackAccessDetails != nil {
+					detail.StackAccessDetails = &stackAccessDetails{
+						URL:      resp.JSON200.StackAccessDetails.Url,
+						Username: resp.JSON200.StackAccessDetails.Username,
+						Password: resp.JSON200.StackAccessDetails.Password,
+					}
+				}
+				return detail, nil
+			case resp.JSON401 != nil:
+				return stackDetail{}, fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+			case resp.JSON403 != nil:
+				return stackDetail{}, fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+			case resp.JSON404 != nil:
+				return stackDetail{}, fmt.Errorf("stack deleted during creation: %v", resp.JSON404.Message)
+			case resp.JSON500 != nil:
+				return stackDetail{}, fmt.Errorf("server error: %v", resp.JSON500.Message)
+			default:
+				return stackDetail{}, fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
+			}
+		}
+
+		detail := stackDetail{stackSummary: summary}
+		if detail.State != stackStateCreating {
+			// Stack is not in CREATING state immediately after creation, likely already RUNNING.
+			// Query stackDetail such that access details get populated (if present).
+			var err error
+			detail, err = queryStackDetail(detail.ID)
+			if err != nil {
+				return err
+			}
+		} else {
+			for detail.State == stackStateCreating {
+				time.Sleep(time.Minute)
+				var err error
+				detail, err = queryStackDetail(detail.ID)
+				if err != nil {
+					return err
+				}
+			}
+		}
+
+		if s.outputFormat == outputFormatText {
+			if detail.State == stackStateRunning {
+				_, err := io.WriteString(s.stdout, "Stack up and running; details:\n")
+				if err != nil {
+					return fmt.Errorf("writing to stdout: %w", err)
+				}
+			} else {
+				_, err := fmt.Fprintf(s.stdout, "Stack creation failed; state = %v; details:\n", detail.State)
+				if err != nil {
+					return fmt.Errorf("writing to stdout: %w", err)
+				}
+			}
+			if err := writeElement(s.stdout, outputFormatText, detail); err != nil {
+				return err
+			}
+		}
+
+		if detail.State != stackStateRunning {
+			// TODO: potentially we could make the id a field in `--output=json`, such that CI systems can
+			// delete this stack afterwards.
+			return fmt.Errorf("stack (id: %v) failed to start; state = %v", detail.ID, detail.State)
+		}
+
+		if s.outputFormat != outputFormatText {
+			if err := writeElement(s.stdout, s.outputFormat, detail); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	case resp.JSON400 != nil:
+		return fmt.Errorf("bad request: %v", resp.JSON400.Message)
+	case resp.JSON401 != nil:
+		return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+	case resp.JSON403 != nil:
+		return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+	case resp.JSON500 != nil:
+		return fmt.Errorf("server error: %v", resp.JSON500.Message)
+	default:
+		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
+	}
 }
 
 // TODO: how output mode should behave here? Should we disallow --yes when output format != text, or make --yes implicit?

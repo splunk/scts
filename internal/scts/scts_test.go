@@ -950,7 +950,7 @@ Token: `
 				prepare(t)
 			}
 
-			stdin, stdout, stderr, end := testTerminal(t, tt.terminalOperations)
+			stdin, stdout, stderr, _, end := testTerminal(t, tt.terminalOperations)
 			exitCode := Run(t.Context(), "test-version", tt.args, stdin, stdout, stderr, noUseHTTPClient(t))
 			end()
 			if exitCode != tt.wantExitCode {

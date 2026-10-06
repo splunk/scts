@@ -13,7 +13,7 @@ DESCRIPTION:
 
 OPTIONS:
    --wait                                block until the stack is fully provisioned
-   --splunk-version scts stack versions  stack version to provision; latest, latest-unreleased or version returned by scts stack versions (default: latest)
+   --splunk-version scts stack versions  stack version to provision; latest, beta, beta-then-latest or version returned by scts stack versions (default: latest)
    --help, -h                            show help
 
 GLOBAL OPTIONS:

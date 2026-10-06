@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"testing"
 )
 
@@ -13,6 +14,8 @@ const (
 	opTypeStdin  opType = "stdin"
 	opTypeStdout opType = "stdout"
 	opTypeStderr opType = "stderr"
+
+	opTypeState opType = "state" // used for synchronization with other events
 )
 
 type operation struct {
@@ -29,19 +32,45 @@ func (o operation) String() string {
 }
 
 // testTerminal returns stdin, stdout and a stderr that assert reads and
-// writes happen in the exact order given by ops. Call end to verify
-// that all operations were consumed.
-func testTerminal(t *testing.T, ops []operation) (stdin io.Reader, stdout, stderr io.Writer, end func()) {
+// writes happen in the exact order given by ops.
+// Call end to verify that all operations were consumed.
+// Call updateState to consume a single [opTypeState].
+func testTerminal(t *testing.T, ops []operation) (stdin io.Reader, stdout, stderr io.Writer, updateState func(name string), end func()) {
+	ops = slices.Clone(ops)
+
 	for _, op := range ops {
 		if op.typ != opTypeStdin && op.err != nil {
 			t.Fatalf("%v has err field set", op.typ)
 		}
 	}
 
+	endCalled := false
+	t.Cleanup(func() {
+		if !endCalled {
+			t.Error("testTerminal: end has not been called")
+		}
+	})
+
 	stdin = &testTerminalReader{t, &ops}
 	stdout = &testTerminalWriter{t, opTypeStdout, &ops}
 	stderr = &testTerminalWriter{t, opTypeStderr, &ops}
+	updateState = func(name string) {
+		wantOp := operation{typ: opTypeState, data: name}
+		if testing.Verbose() {
+			t.Logf("testTerminal: %v", wantOp)
+		}
+		if len(ops) == 0 {
+			t.Errorf("unexpected call to %v: no more operations", name)
+			return
+		}
+		if op := ops[0]; op != wantOp {
+			t.Errorf("got call %v; expected %v", wantOp, op)
+			return
+		}
+		ops = ops[1:]
+	}
 	end = func() {
+		endCalled = true
 		if len(ops) != 0 {
 			t.Errorf("not all operations were consumed: %v", ops)
 		}
