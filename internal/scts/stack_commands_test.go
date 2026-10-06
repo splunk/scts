@@ -53,33 +53,25 @@ func TestGetVersions(t *testing.T) {
 		name               string
 		status             int
 		body               any
-		outputFormat       outputFormat
 		wantExitCode       int
-		terminalOperations []operation
+		terminalOperations map[outputFormat][]operation
 	}{
 		{
 			name:         "success text",
 			status:       200,
 			body:         sctsapi.StackVersionsResponse{Versions: versions},
-			outputFormat: outputFormatText,
 			wantExitCode: 0,
-			terminalOperations: []operation{{
-				typ: opTypeStdout,
-				data: `BuildVersion ReleaseName Status
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ: opTypeStdout,
+					data: `BuildVersion ReleaseName Status
 10.4         Twix        released
 10.5+beta    Uno         unreleased
 `,
-			}},
-		},
-		{
-			name:         "success json",
-			status:       200,
-			body:         sctsapi.StackVersionsResponse{Versions: versions},
-			outputFormat: outputFormatJSON,
-			wantExitCode: 0,
-			terminalOperations: []operation{{
-				typ: opTypeStdout,
-				data: `{
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStdout,
+					data: `{
     "versions": [
         {
             "buildVersion": "10.4",
@@ -94,68 +86,116 @@ func TestGetVersions(t *testing.T) {
     ]
 }
 `,
-			}},
+				}},
+			},
 		},
 		{
 			name:         "401",
 			status:       401,
 			body:         sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "unauthorized: invalid bearer token\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "unauthorized: invalid bearer token\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "unauthorized: invalid bearer token"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "403",
 			status:       403,
 			body:         sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "forbidden: user not whitelisted\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "forbidden: user not whitelisted\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "forbidden: user not whitelisted"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "500",
 			status:       500,
 			body:         sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "server error: internal error\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "server error: internal error\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "server error: internal error"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "unexpected status",
 			status:       418,
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "unexpected response status code: 418\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "unexpected response status code: 418\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "unexpected response status code: 418"
+    }
+}
+`,
+				}},
+			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			testSetConfigDir(t, t.TempDir())
-			unsetEnv(t, "SCTS_TOKEN")
-			t.Setenv("SCTS_TOKEN", "test-token")
+			for outputFormat, operations := range tt.terminalOperations {
+				t.Run(string(outputFormat), func(t *testing.T) {
+					testSetConfigDir(t, t.TempDir())
+					t.Setenv("SCTS_TOKEN", "test-token")
 
-			server := newTestServer(t, http.MethodGet, "/v1/stacks/versions", tt.status, tt.body)
-			t.Setenv("SCTS_API_URL", server.URL)
+					server := newTestServer(t, http.MethodGet, "/v1/stacks/versions", tt.status, tt.body)
+					t.Setenv("SCTS_API_URL", server.URL)
 
-			args := []string{"test", "stack", "versions"}
-			if tt.outputFormat == outputFormatJSON {
-				args = append(args, "--output", string(outputFormatJSON))
-			}
+					args := []string{"scts", "stack", "versions"}
+					if outputFormat == outputFormatJSON {
+						args = append(args, "--output", string(outputFormatJSON))
+					}
 
-			stdin, stdout, stderr, end := testTerminal(t, tt.terminalOperations)
-			exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, server.Client())
-			end()
-			if exitCode != tt.wantExitCode {
-				t.Errorf("got exit code = %v; want = %v", exitCode, tt.wantExitCode)
+					stdin, stdout, stderr, end := testTerminal(t, operations)
+					exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, server.Client())
+					end()
+					if exitCode != tt.wantExitCode {
+						t.Errorf("got exit code = %v; want = %v", exitCode, tt.wantExitCode)
+					}
+				})
 			}
 		})
 	}
@@ -188,33 +228,25 @@ func TestListStacks(t *testing.T) {
 		name               string
 		status             int
 		body               any
-		outputFormat       outputFormat
 		wantExitCode       int
-		terminalOperations []operation
+		terminalOperations map[outputFormat][]operation
 	}{
 		{
-			name:         "success text",
+			name:         "success",
 			status:       200,
 			body:         sctsapi.StackListResponse{Stacks: stacks},
-			outputFormat: outputFormatText,
 			wantExitCode: 0,
-			terminalOperations: []operation{{
-				typ: opTypeStdout,
-				data: `ID      Name         SplunkVersion State   CreatedAt           TerminationDate
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ: opTypeStdout,
+					data: `ID      Name         SplunkVersion State   CreatedAt           TerminationDate
 stack-1 first-stack  10.4          RUNNING 2026-01-01 00:00:00 2026-01-02 00:00:00
 stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:00
 `,
-			}},
-		},
-		{
-			name:         "success json",
-			status:       200,
-			body:         sctsapi.StackListResponse{Stacks: stacks},
-			outputFormat: outputFormatJSON,
-			wantExitCode: 0,
-			terminalOperations: []operation{{
-				typ: opTypeStdout,
-				data: `{
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStdout,
+					data: `{
     "stacks": [
         {
             "id": "stack-1",
@@ -235,68 +267,116 @@ stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:
     ]
 }
 `,
-			}},
+				}},
+			},
 		},
 		{
 			name:         "401",
 			status:       401,
 			body:         sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "unauthorized: invalid bearer token\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "unauthorized: invalid bearer token\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "unauthorized: invalid bearer token"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "403",
 			status:       403,
 			body:         sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "forbidden: user not whitelisted\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "forbidden: user not whitelisted\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "forbidden: user not whitelisted"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "500",
 			status:       500,
 			body:         sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "server error: internal error\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "server error: internal error\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "server error: internal error"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "unexpected status",
 			status:       418,
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "unexpected response status code: 418\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "unexpected response status code: 418\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "unexpected response status code: 418"
+    }
+}
+`,
+				}},
+			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			testSetConfigDir(t, t.TempDir())
-			unsetEnv(t, "SCTS_TOKEN")
-			t.Setenv("SCTS_TOKEN", "test-token")
+			for outputFormat, operations := range tt.terminalOperations {
+				t.Run(string(outputFormat), func(t *testing.T) {
+					testSetConfigDir(t, t.TempDir())
+					t.Setenv("SCTS_TOKEN", "test-token")
 
-			server := newTestServer(t, http.MethodGet, "/v1/stacks", tt.status, tt.body)
-			t.Setenv("SCTS_API_URL", server.URL)
+					server := newTestServer(t, http.MethodGet, "/v1/stacks", tt.status, tt.body)
+					t.Setenv("SCTS_API_URL", server.URL)
 
-			args := []string{"test", "stack", "list"}
-			if tt.outputFormat == outputFormatJSON {
-				args = append(args, "--output", string(outputFormatJSON))
-			}
+					args := []string{"scts", "stack", "list"}
+					if outputFormat == outputFormatJSON {
+						args = append(args, "--output", string(outputFormatJSON))
+					}
 
-			stdin, stdout, stderr, end := testTerminal(t, tt.terminalOperations)
-			exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, server.Client())
-			end()
-			if exitCode != tt.wantExitCode {
-				t.Errorf("got exit code = %v; want = %v", exitCode, tt.wantExitCode)
+					stdin, stdout, stderr, end := testTerminal(t, operations)
+					exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, server.Client())
+					end()
+					if exitCode != tt.wantExitCode {
+						t.Errorf("got exit code = %v; want = %v", exitCode, tt.wantExitCode)
+					}
+				})
 			}
 		})
 	}
@@ -336,36 +416,28 @@ func TestGetStack(t *testing.T) {
 		name               string
 		status             int
 		body               any
-		outputFormat       outputFormat
 		wantExitCode       int
-		terminalOperations []operation
+		terminalOperations map[outputFormat][]operation
 	}{
 		{
-			name:         "success without access details, text",
+			name:         "success without access details",
 			status:       200,
-			outputFormat: outputFormatText,
 			body:         stackWithoutAccessDetails,
 			wantExitCode: 0,
-			terminalOperations: []operation{{
-				typ: opTypeStdout,
-				data: `ID              stack-123
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ: opTypeStdout,
+					data: `ID              stack-123
 Name            my-stack
 SplunkVersion   10.4
 State           RUNNING
 CreatedAt       2026-01-01 00:00:00
 TerminationDate 2026-01-02 00:00:00
 `,
-			}},
-		},
-		{
-			name:         "success without access details, json",
-			status:       200,
-			outputFormat: outputFormatJSON,
-			body:         stackWithoutAccessDetails,
-			wantExitCode: 0,
-			terminalOperations: []operation{{
-				typ: opTypeStdout,
-				data: `{
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStdout,
+					data: `{
     "id": "stack-123",
     "name": "my-stack",
     "splunkVersion": "10.4",
@@ -374,17 +446,18 @@ TerminationDate 2026-01-02 00:00:00
     "terminationDate": "2026-01-02T00:00:00Z"
 }
 `,
-			}},
+				}},
+			},
 		},
 		{
-			name:         "success with access details, text",
+			name:         "success with access details",
 			status:       200,
-			outputFormat: outputFormatText,
 			body:         stackWithAccessDetails,
 			wantExitCode: 0,
-			terminalOperations: []operation{{
-				typ: opTypeStdout,
-				data: `ID              stack-123
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ: opTypeStdout,
+					data: `ID              stack-123
 Name            my-stack
 SplunkVersion   10.4
 State           RUNNING
@@ -394,17 +467,10 @@ URL             https://stack-123.splunkcloud.com
 Username        admin
 Password        generated-password
 `,
-			}},
-		},
-		{
-			name:         "success with access details, json",
-			status:       200,
-			outputFormat: outputFormatJSON,
-			body:         stackWithAccessDetails,
-			wantExitCode: 0,
-			terminalOperations: []operation{{
-				typ: opTypeStdout,
-				data: `{
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStdout,
+					data: `{
     "id": "stack-123",
     "name": "my-stack",
     "splunkVersion": "10.4",
@@ -418,78 +484,137 @@ Password        generated-password
     }
 }
 `,
-			}},
+				}},
+			},
 		},
 		{
 			name:         "401",
 			status:       401,
 			body:         sctsapi.ServiceError{Code: "Unauthorized", Message: "invalid bearer token"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "unauthorized: invalid bearer token\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "unauthorized: invalid bearer token\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "unauthorized: invalid bearer token"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "403",
 			status:       403,
 			body:         sctsapi.ServiceError{Code: "Forbidden", Message: "user not whitelisted"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "forbidden: user not whitelisted\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "forbidden: user not whitelisted\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "forbidden: user not whitelisted"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "404",
 			status:       404,
 			body:         sctsapi.ServiceError{Code: "NotFound", Message: "stack does not exist"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "not found: stack does not exist\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "not found: stack does not exist\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "not found: stack does not exist"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "500",
 			status:       500,
 			body:         sctsapi.ServiceError{Code: "InternalServerError", Message: "internal error"},
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "server error: internal error\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "server error: internal error\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "server error: internal error"
+    }
+}
+`,
+				}},
+			},
 		},
 		{
 			name:         "unexpected status",
 			status:       418,
 			wantExitCode: 1,
-			terminalOperations: []operation{{
-				typ:  opTypeStderr,
-				data: "unexpected response status code: 418\n",
-			}},
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{{
+					typ:  opTypeStderr,
+					data: "unexpected response status code: 418\n",
+				}},
+				outputFormatJSON: []operation{{
+					typ: opTypeStderr,
+					data: `{
+    "error": {
+        "message": "unexpected response status code: 418"
+    }
+}
+`,
+				}},
+			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			testSetConfigDir(t, t.TempDir())
-			unsetEnv(t, "SCTS_TOKEN")
-			t.Setenv("SCTS_TOKEN", "test-token")
+			for outputFormat, operations := range tt.terminalOperations {
+				t.Run(string(outputFormat), func(t *testing.T) {
+					testSetConfigDir(t, t.TempDir())
+					t.Setenv("SCTS_TOKEN", "test-token")
 
-			server := newTestServer(t, http.MethodGet, fmt.Sprintf("/v1/stacks/%s", stackID), tt.status, tt.body)
-			t.Setenv("SCTS_API_URL", server.URL)
+					server := newTestServer(t, http.MethodGet, fmt.Sprintf("/v1/stacks/%s", stackID), tt.status, tt.body)
+					t.Setenv("SCTS_API_URL", server.URL)
 
-			args := []string{"test", "stack", "get", stackID}
-			if tt.outputFormat == outputFormatJSON {
-				args = append(args, "--output", string(outputFormatJSON))
-			}
+					args := []string{"scts", "stack", "get", stackID}
+					if outputFormat == outputFormatJSON {
+						args = append(args, "--output", string(outputFormatJSON))
+					}
 
-			stdin, stdout, stderr, end := testTerminal(t, tt.terminalOperations)
-			exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, server.Client())
-			end()
-			if exitCode != tt.wantExitCode {
-				t.Errorf("got exit code = %v; want = %v", exitCode, tt.wantExitCode)
+					stdin, stdout, stderr, end := testTerminal(t, operations)
+					exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, server.Client())
+					end()
+					if exitCode != tt.wantExitCode {
+						t.Errorf("got exit code = %v; want = %v", exitCode, tt.wantExitCode)
+					}
+				})
 			}
 		})
 	}
