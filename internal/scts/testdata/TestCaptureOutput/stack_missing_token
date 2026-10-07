@@ -3,6 +3,12 @@ scts stack list
 scts stack get foo
 scts stack create
 scts stack delete foo
+
+scts stack versions --output=json
+scts stack list --output=json
+scts stack get foo --output=json
+scts stack create --output=json
+scts stack delete foo --output=json
 -- stdout --
 -- stderr --
 no access token configured; set SCTS_TOKEN or run `scts login`
