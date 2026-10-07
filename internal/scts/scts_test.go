@@ -133,6 +133,14 @@ func TestCaptureOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Unset all "SCTS_*" environment variables.
+	for _, env := range os.Environ() {
+		key, _, ok := strings.Cut(env, "=")
+		if ok && strings.HasPrefix(key, "SCTS_") {
+			unsetEnv(t, key)
+		}
+	}
+
 	for _, file := range files {
 		t.Run(file.Name(), func(t *testing.T) {
 			path := filepath.Join(testdir, file.Name())

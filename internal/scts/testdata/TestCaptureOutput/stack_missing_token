@@ -1,0 +1,10 @@
+scts stack versions
+scts stack list
+scts stack get foo
+scts stack create
+scts stack delete foo
+-- stdout --
+-- stderr --
+no access token configured; set SCTS_TOKEN or run `scts login`
+-- exit-code --
+1

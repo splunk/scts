@@ -160,23 +160,6 @@ func TestGetVersions(t *testing.T) {
 		})
 	}
 
-	t.Run("missing token", func(t *testing.T) {
-		testSetConfigDir(t, t.TempDir())
-		unsetEnv(t, "SCTS_TOKEN")
-
-		stdin, stdout, stderr, end := testTerminal(t, []operation{{
-			typ:  opTypeStderr,
-			data: "no access token configured; set SCTS_TOKEN or run `scts login`\n",
-		}})
-		args := []string{"test", "stack", "versions"}
-		exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, noUseHTTPClient(t))
-		end()
-
-		const wantExitCode = 1
-		if exitCode != wantExitCode {
-			t.Errorf("got exit code = %v; want = %v", exitCode, wantExitCode)
-		}
-	})
 }
 
 func TestListStacks(t *testing.T) {
@@ -318,23 +301,6 @@ stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:
 		})
 	}
 
-	t.Run("missing token", func(t *testing.T) {
-		testSetConfigDir(t, t.TempDir())
-		unsetEnv(t, "SCTS_TOKEN")
-
-		stdin, stdout, stderr, end := testTerminal(t, []operation{{
-			typ:  opTypeStderr,
-			data: "no access token configured; set SCTS_TOKEN or run `scts login`\n",
-		}})
-		args := []string{"test", "stack", "list"}
-		exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, noUseHTTPClient(t))
-		end()
-
-		const wantExitCode = 1
-		if exitCode != wantExitCode {
-			t.Errorf("got exit code = %v; want = %v", exitCode, wantExitCode)
-		}
-	})
 }
 
 func TestGetStack(t *testing.T) {
@@ -528,21 +494,4 @@ Password        generated-password
 		})
 	}
 
-	t.Run("missing token", func(t *testing.T) {
-		testSetConfigDir(t, t.TempDir())
-		unsetEnv(t, "SCTS_TOKEN")
-
-		stdin, stdout, stderr, end := testTerminal(t, []operation{{
-			typ:  opTypeStderr,
-			data: "no access token configured; set SCTS_TOKEN or run `scts login`\n",
-		}})
-		args := []string{"test", "stack", "get", stackID}
-		exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, noUseHTTPClient(t))
-		end()
-
-		const wantExitCode = 1
-		if exitCode != wantExitCode {
-			t.Errorf("got exit code = %v; want = %v", exitCode, wantExitCode)
-		}
-	})
 }
