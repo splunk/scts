@@ -8,3 +8,7 @@ generate-sctsapi:
 .PHONY: lint
 lint:
 	 golangci-lint run ./...
+
+.PHONY: install-hooks
+install-hooks:
+	@git config core.hooksPath .githooks
