@@ -273,7 +273,7 @@ func Run(
 							},
 							&cli.BoolFlag{
 								Name:        "yes",
-								Usage:       "do not ask for confirmation",
+								Usage:       "do not ask for confirmation in text output mode",
 								Destination: &flags.yes,
 							},
 						},
@@ -292,12 +292,16 @@ func Run(
 							if cmdArgs.id == "" {
 								return fmt.Errorf("missing stack-id argument")
 							}
+							if flags.yes && sctsCLI.outputFormat != outputFormatText {
+								return fmt.Errorf("--yes not supported with json output format")
+							}
 
 							if sctsCLI.token == "" {
 								return fmt.Errorf("no access token configured; set SCTS_TOKEN or run `scts login`")
 							}
 
-							return wrapInCommandError(sctsCLI.deleteStack(cmdArgs.id, flags.wait, !flags.yes))
+							confirm := !flags.yes && sctsCLI.outputFormat == outputFormatText
+							return wrapInCommandError(sctsCLI.deleteStack(ctx, cmdArgs.id, flags.wait, confirm))
 						},
 						OnUsageError: func(ctx context.Context, cmd *cli.Command, err error, isSubcommand bool) error {
 							return err
@@ -630,9 +634,161 @@ func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVers
 	}
 }
 
-// TODO: how output mode should behave here? Should we disallow --yes when output format != text, or make --yes implicit?
-func (s *sctsCLI) deleteStack(id string, wait, confirm bool) error {
-	return nil // TODO: implement
+func (s *sctsCLI) deleteStack(ctx context.Context, id string, wait, confirm bool) error {
+	apiClient, err := s.apiClient()
+	if err != nil {
+		return err
+	}
+
+	if confirm {
+		if s.outputFormat != outputFormatText {
+			panic("unreachable")
+		}
+
+		// Before asking for confirmation, make sure the stack actually exists,
+		// and print the details of the stack, to let the user know what is going
+		// to be removed, before making the final decision.
+		resp, err := apiClient.GetStackWithResponse(ctx, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case resp.JSON200 != nil:
+			// Stack exists.
+		case resp.JSON401 != nil:
+			return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+		case resp.JSON403 != nil:
+			return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+		case resp.JSON404 != nil:
+			return fmt.Errorf("not found: %v", resp.JSON404.Message)
+		case resp.JSON500 != nil:
+			return fmt.Errorf("server error: %v", resp.JSON500.Message)
+		default:
+			return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
+		}
+
+		if _, err := io.WriteString(s.stdout, "You are about to delete stack:\n"); err != nil {
+			return fmt.Errorf("writing to stdout: %w", err)
+		}
+
+		err = writeElement(s.stdout, outputFormatText, stackSummary{
+			ID:              resp.JSON200.Id,
+			Name:            resp.JSON200.Name,
+			SplunkVersion:   resp.JSON200.SplunkVersion,
+			State:           stackState(resp.JSON200.State),
+			CreatedAt:       resp.JSON200.CreatedAt,
+			TerminationDate: resp.JSON200.TerminationDate,
+		})
+		if err != nil {
+			return fmt.Errorf("writing to stdout: %w", err)
+		}
+
+		if _, err := io.WriteString(s.stdout, "Confirm by typing [y|n]: "); err != nil {
+			return fmt.Errorf("writing to stdout: %w", err)
+		}
+
+		reader := bufio.NewReader(s.stdin)
+		confirmation, err := reader.ReadString('\n')
+		if err != nil {
+			_, _ = io.WriteString(s.stdout, "\n")
+			return fmt.Errorf("reading from stdin: %w", err)
+		}
+
+		// The prompt only shows [Y|N], but accept "yes" too since users coming
+		// from other CLIs may type it out of habit.
+		confirmation = strings.TrimSpace(confirmation)
+		if !strings.EqualFold(confirmation, "y") && !strings.EqualFold(confirmation, "yes") {
+			return fmt.Errorf("aborted the removal of stack: %v", id)
+		}
+	}
+
+	resp, err := apiClient.DeleteStackWithResponse(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	switch {
+	case resp.StatusCode() == 204:
+		// The stack shutdown and deletion process has started.
+	case resp.JSON401 != nil:
+		return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+	case resp.JSON403 != nil:
+		return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+	case resp.JSON404 != nil:
+		if confirm {
+			// This could happen if someone leaves the terminal session running and
+			// confirms the deletion after a while.
+			return fmt.Errorf("stack already removed: %v", resp.JSON404.Message)
+		}
+		return fmt.Errorf("not found: %v", resp.JSON404.Message)
+	case resp.JSON500 != nil:
+		return fmt.Errorf("server error: %v", resp.JSON500.Message)
+	default:
+		return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
+	}
+
+	if !wait {
+		if s.outputFormat == outputFormatText {
+			if _, err = io.WriteString(s.stdout, "Stack is being stopped\n"); err != nil {
+				return fmt.Errorf("writing to stdout: %w", err)
+			}
+		} else {
+			// We have nothing important to return in json mode now, but for forwards compatibility
+			// return an empty object instead of not returning anything at all, such
+			// that we can introduce some fields later (if needed).
+			if err := writeElement(s.stdout, s.outputFormat, struct{}{}); err != nil {
+				return fmt.Errorf("writing to stdout: %w", err)
+			}
+		}
+		return nil
+	}
+
+	if s.outputFormat == outputFormatText {
+		if _, err = io.WriteString(s.stdout, "Waiting for stack to be fully stopped\n"); err != nil {
+			return fmt.Errorf("writing to stdout: %w", err)
+		}
+	}
+
+outer:
+	for {
+		time.Sleep(time.Minute)
+
+		resp, err := apiClient.GetStackWithResponse(ctx, id)
+		if err != nil {
+			return err
+		}
+		switch {
+		case resp.JSON200 != nil:
+			if resp.JSON200.State == sctsapi.STOPPING {
+				continue
+			}
+		case resp.JSON401 != nil:
+			return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+		case resp.JSON403 != nil:
+			return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+		case resp.JSON404 != nil:
+			break outer
+		case resp.JSON500 != nil:
+			return fmt.Errorf("server error: %v", resp.JSON500.Message)
+		default:
+			return fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
+		}
+	}
+
+	if s.outputFormat == outputFormatText {
+		if _, err = io.WriteString(s.stdout, "Stack successfully stopped and removed\n"); err != nil {
+			return fmt.Errorf("writing to stdout: %w", err)
+		}
+	} else {
+		// We have nothing important to return in json mode now, but for forwards compatibility
+		// return an empty object instead of not returning anything at all, such
+		// that we can introduce some fields later (if needed).
+		if err := writeElement(s.stdout, s.outputFormat, struct{}{}); err != nil {
+			return fmt.Errorf("writing to stdout: %w", err)
+		}
+	}
+
+	return nil
 }
 
 func (s *sctsCLI) listStacks(ctx context.Context) error {

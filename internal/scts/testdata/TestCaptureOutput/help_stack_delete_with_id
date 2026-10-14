@@ -11,7 +11,7 @@ DESCRIPTION:
 
 OPTIONS:
    --wait      block until the stack is fully deleted
-   --yes       do not ask for confirmation
+   --yes       do not ask for confirmation in text output mode
    --help, -h  show help
 
 GLOBAL OPTIONS:

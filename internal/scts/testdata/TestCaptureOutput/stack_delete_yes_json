@@ -1,0 +1,6 @@
+scts stack delete foo --yes --output=json
+-- stdout --
+-- stderr --
+--yes not supported with json output format
+-- exit-code --
+1

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -1760,6 +1761,757 @@ Waiting for stack to be in RUNNING state
 								}
 								listStackVersionsCalled = true
 								return tt.getVersionsResponse, nil
+							},
+						})
+
+						t.Setenv("SCTS_TOKEN", "test-token")
+						t.Setenv("SCTS_API_URL", srv.URL)
+
+						args := slices.Clip(tt.args)
+						if outputFormat == outputFormatJSON {
+							args = append(args, "--output", string(outputFormatJSON))
+						}
+
+						exitCode := Run(t.Context(), "test-version", args, stdin, stdout, stderr, srv.Client())
+						end()
+
+						if exitCode != tt.wantExitCode {
+							t.Errorf("got exit code = %v; want = %v", exitCode, tt.wantExitCode)
+						}
+
+						if len(getStackRequests) != 0 {
+							t.Errorf("missing %v calls to getStack", getStackRequests)
+						}
+					})
+				})
+			}
+		})
+	}
+}
+
+func TestDeleteStack(t *testing.T) {
+	type getStack struct {
+		final    bool
+		callTime time.Time
+		request  sctsapi.GetStackRequestObject
+		response sctsapi.GetStackResponseObject
+	}
+
+	now := func() time.Time {
+		// For portability use UTC, since we hardcode (in testcase results)
+		// the printed form of the time.
+		return time.Now().UTC()
+	}
+
+	stackDetail := func(state sctsapi.StackState) sctsapi.StackDetail {
+		out := sctsapi.StackDetail{
+			CreatedAt:       now(),
+			Id:              "foo-1",
+			Name:            "foo",
+			SplunkVersion:   "10.6",
+			State:           state,
+			TerminationDate: now().Add(time.Hour * 24),
+		}
+		if state != sctsapi.CREATING {
+			out.StackAccessDetails = &sctsapi.StackAccessDetails{
+				Username: "admin",
+				Password: "password",
+				Url:      "https://example.com",
+			}
+		}
+		return out
+	}
+
+	type outputFormatTestCase struct {
+		initialGetStack func() getStack
+		operations      []operation
+	}
+
+	type testCase struct {
+		name string
+
+		deleteStackRequest  sctsapi.DeleteStackRequestObject
+		deleteStackResponse sctsapi.DeleteStackResponseObject
+
+		// In func, such that time.Now() executes in a synctest bubble.
+		pollingGetStack func() []getStack
+
+		args         []string
+		outputFormat map[outputFormat]outputFormatTestCase
+		wantExitCode int
+	}
+
+	const statePollingDone = "polling-done"
+
+	cases := []testCase{
+		{
+			name:                "async delete",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "Y\n"},
+						{typ: opTypeStdout, data: "Stack is being stopped\n"},
+					},
+				},
+				outputFormatJSON: outputFormatTestCase{
+					operations: []operation{{typ: opTypeStdout, data: "{}\n"}},
+				},
+			},
+			wantExitCode: 0,
+		},
+		{
+			name:                "wait delete single poll",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack: func() []getStack {
+				return []getStack{{
+					final:    true,
+					callTime: now().Add(time.Minute),
+					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+					response: sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"}},
+				}}
+			},
+			args: []string{"scts", "stack", "delete", "foo-1", "--wait"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "Y\n"},
+						{typ: opTypeStdout, data: "Waiting for stack to be fully stopped\n"},
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "Stack successfully stopped and removed\n"},
+					},
+				},
+				outputFormatJSON: outputFormatTestCase{
+					operations: []operation{
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "{}\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		},
+		{
+			name:                "wait delete multiple polls",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack: func() []getStack {
+				var out []getStack
+				for i := range 10 {
+					out = append(out, getStack{
+						callTime: now().Add(time.Duration(i+1) * time.Minute),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.STOPPING)),
+					})
+				}
+				out = append(out, getStack{
+					final:    true,
+					callTime: now().Add(11 * time.Minute),
+					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+					response: sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"}},
+				})
+				return out
+			},
+			args: []string{"scts", "stack", "delete", "foo-1", "--wait"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "Y\n"},
+						{typ: opTypeStdout, data: "Waiting for stack to be fully stopped\n"},
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "Stack successfully stopped and removed\n"},
+					},
+				},
+				outputFormatJSON: outputFormatTestCase{
+					operations: []operation{
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "{}\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		},
+	}
+
+	// Text-mode specific testcases.
+	cases = append(cases, []testCase{
+		{
+			name:                "auto confirm",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1", "--yes"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					operations: []operation{
+						{typ: opTypeStdout, data: "Stack is being stopped\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		},
+		{
+			name:                "auto confirm and wait",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack: func() []getStack {
+				return []getStack{{
+					final:    true,
+					callTime: now().Add(time.Minute),
+					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+					response: sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"}},
+				}}
+			},
+			args: []string{"scts", "stack", "delete", "foo-1", "--yes", "--wait"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					operations: []operation{
+						{typ: opTypeStdout, data: "Waiting for stack to be fully stopped\n"},
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "Stack successfully stopped and removed\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		},
+	}...)
+	for _, text := range []string{"y", "Y", "yes", "YES", "Yes"} {
+		cases = append(cases, testCase{
+			name:                fmt.Sprintf("async delete confirmed with %v", text),
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: text + "\n"},
+						{typ: opTypeStdout, data: "Stack is being stopped\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		})
+	}
+	cases = append(cases, []testCase{
+		{
+			name:                "async delete confirmed with CRLF",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "y\r\n"},
+						{typ: opTypeStdout, data: "Stack is being stopped\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		},
+		{
+			name:                "async delete confirmed with whitespace",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "\t\ry\n"},
+						{typ: opTypeStdout, data: "Stack is being stopped\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		},
+		{
+			name:                "async delete EOF while confirm",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, err: io.EOF}, // e.g. CTRL-D
+						{typ: opTypeStdout, data: "\n"},
+						{typ: opTypeStderr, data: "reading from stdin: EOF\n"},
+					},
+				},
+			},
+			wantExitCode: 1,
+		},
+	}...)
+	for _, text := range []string{"N", "n", "D", "d", "foo", "No", "no", "NO", "nO"} {
+		cases = append(cases, testCase{
+			name:                fmt.Sprintf("async delete not confirmed with %v", text),
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: text + "\n"},
+						{typ: opTypeStderr, data: "aborted the removal of stack: foo-1\n"},
+					},
+				},
+			},
+			wantExitCode: 1,
+		})
+	}
+	for name, tc := range map[string]struct {
+		response   sctsapi.GetStackResponseObject
+		wantStderr string
+	}{
+		"unauthorized": {
+			response:   sctsapi.GetStack401JSONResponse{UnauthorizedJSONResponse: sctsapi.UnauthorizedJSONResponse{Message: "invalid bearer token"}},
+			wantStderr: "unauthorized: invalid bearer token\n",
+		},
+		"forbidden": {
+			response:   sctsapi.GetStack403JSONResponse{ForbiddenJSONResponse: sctsapi.ForbiddenJSONResponse{Message: "user not whitelisted"}},
+			wantStderr: "forbidden: user not whitelisted\n",
+		},
+		"not found": {
+			response:   sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack does not exist"}},
+			wantStderr: "not found: stack does not exist\n",
+		},
+		"server error": {
+			response:   sctsapi.GetStack500JSONResponse{InternalServerErrorJSONResponse: sctsapi.InternalServerErrorJSONResponse{Message: "internal error"}},
+			wantStderr: "server error: internal error\n",
+		},
+	} {
+		cases = append(cases, testCase{
+			name:                fmt.Sprintf("initial get stack %v", name),
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: tc.response,
+						}
+					},
+					operations: []operation{
+						{typ: opTypeStderr, data: tc.wantStderr},
+					},
+				},
+			},
+			wantExitCode: 1,
+		})
+	}
+
+	for name, tc := range map[string]struct {
+		response       sctsapi.DeleteStackResponseObject
+		wantStderrText string
+		wantStderrJSON string
+	}{
+		"unauthorized": {
+			response:       sctsapi.DeleteStack401JSONResponse{UnauthorizedJSONResponse: sctsapi.UnauthorizedJSONResponse{Message: "invalid bearer token"}},
+			wantStderrText: "unauthorized: invalid bearer token\n",
+			wantStderrJSON: `{
+    "error": {
+        "message": "unauthorized: invalid bearer token"
+    }
+}
+`,
+		},
+		"forbidden": {
+			response:       sctsapi.DeleteStack403JSONResponse{ForbiddenJSONResponse: sctsapi.ForbiddenJSONResponse{Message: "user not whitelisted"}},
+			wantStderrText: "forbidden: user not whitelisted\n",
+			wantStderrJSON: `{
+    "error": {
+        "message": "forbidden: user not whitelisted"
+    }
+}
+`,
+		},
+		"not found": {
+			response:       sctsapi.DeleteStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack does not exist"}},
+			wantStderrText: "stack already removed: stack does not exist\n",
+			wantStderrJSON: `{
+    "error": {
+        "message": "not found: stack does not exist"
+    }
+}
+`,
+		},
+		"server error": {
+			response:       sctsapi.DeleteStack500JSONResponse{InternalServerErrorJSONResponse: sctsapi.InternalServerErrorJSONResponse{Message: "internal error"}},
+			wantStderrText: "server error: internal error\n",
+			wantStderrJSON: `{
+    "error": {
+        "message": "server error: internal error"
+    }
+}
+`,
+		},
+	} {
+		cases = append(cases, testCase{
+			name:                fmt.Sprintf("delete stack %v", name),
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: tc.response,
+			pollingGetStack:     func() []getStack { return nil },
+			args:                []string{"scts", "stack", "delete", "foo-1"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "Y\n"},
+						{typ: opTypeStderr, data: tc.wantStderrText},
+					},
+				},
+				outputFormatJSON: outputFormatTestCase{
+					operations: []operation{
+						{typ: opTypeStderr, data: tc.wantStderrJSON},
+					},
+				},
+			},
+			wantExitCode: 1,
+		})
+	}
+	for name, tc := range map[string]struct {
+		response       sctsapi.GetStackResponseObject
+		wantStderrText string
+		wantStderrJSON string
+	}{
+		"unauthorized": {
+			response:       sctsapi.GetStack401JSONResponse{UnauthorizedJSONResponse: sctsapi.UnauthorizedJSONResponse{Message: "invalid bearer token"}},
+			wantStderrText: "unauthorized: invalid bearer token\n",
+			wantStderrJSON: `{
+    "error": {
+        "message": "unauthorized: invalid bearer token"
+    }
+}
+`,
+		},
+		"forbidden": {
+			response:       sctsapi.GetStack403JSONResponse{ForbiddenJSONResponse: sctsapi.ForbiddenJSONResponse{Message: "user not whitelisted"}},
+			wantStderrText: "forbidden: user not whitelisted\n",
+			wantStderrJSON: `{
+    "error": {
+        "message": "forbidden: user not whitelisted"
+    }
+}
+`,
+		},
+		"server error": {
+			response:       sctsapi.GetStack500JSONResponse{InternalServerErrorJSONResponse: sctsapi.InternalServerErrorJSONResponse{Message: "internal error"}},
+			wantStderrText: "server error: internal error\n",
+			wantStderrJSON: `{
+    "error": {
+        "message": "server error: internal error"
+    }
+}
+`,
+		},
+	} {
+		cases = append(cases, testCase{
+			name:                fmt.Sprintf("wait delete poll with %v", name),
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack: func() []getStack {
+				var out []getStack
+				for i := range 3 {
+					out = append(out, getStack{
+						callTime: now().Add(time.Duration(i+1) * time.Minute),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.STOPPING)),
+					})
+				}
+				out = append(out, getStack{
+					final:    true,
+					callTime: now().Add(4 * time.Minute),
+					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+					response: tc.response,
+				})
+				return out
+			},
+			args: []string{"scts", "stack", "delete", "foo-1", "--wait"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "Y\n"},
+						{typ: opTypeStdout, data: "Waiting for stack to be fully stopped\n"},
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStderr, data: tc.wantStderrText},
+					},
+				},
+				outputFormatJSON: outputFormatTestCase{
+					operations: []operation{
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStderr, data: tc.wantStderrJSON},
+					},
+				},
+			},
+			wantExitCode: 1,
+		})
+	}
+
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			for outputFormat, ttt := range tt.outputFormat {
+				t.Run(string(outputFormat), func(t *testing.T) {
+					synctest.Test(t, func(t *testing.T) {
+						stdin, stdout, stderr, setState, end := testTerminal(t, ttt.operations)
+
+						var (
+							initialGetStackCalled = false
+							deleteStackCalled     = false
+							getStackRequests      = tt.pollingGetStack()
+						)
+
+						if ttt.initialGetStack == nil {
+							initialGetStackCalled = true // No initial get stack
+						}
+
+						// Handles two scenarios:
+						//
+						// When initialGetStack is present, asserts that API calls are in such order:
+						// - GET /v1/stacks/{id} (initial get stack)
+						// - POST /v1/stacks     (stack creation)
+						// - GET /v1/stacks/{id} (stack polling)
+						//
+						// When initialGetStack is not present, asserts that API calls are in such order:
+						// - POST /v1/stacks     (stack creation)
+						// - GET /v1/stacks/{id} (stack polling)
+						srv := newTestStrictServer(t, &stackAPIHandler{
+							deleteStack: func(ctx context.Context, request sctsapi.DeleteStackRequestObject) (sctsapi.DeleteStackResponseObject, error) {
+								if !initialGetStackCalled {
+									t.Error("deleteStack called before initial getStack")
+									return nil, errors.New("unexpected deleteStack call")
+								}
+
+								if deleteStackCalled {
+									t.Error("deleteStack called more than once")
+									return nil, errors.New("unexpected deleteStack call")
+								}
+								deleteStackCalled = true
+
+								if diff := cmp.Diff(tt.deleteStackRequest, request); diff != "" {
+									t.Errorf("deleteStack request mismatch (-want +got):\n%s", diff)
+								}
+								return tt.deleteStackResponse, nil
+							},
+							getStack: func(ctx context.Context, request sctsapi.GetStackRequestObject) (sctsapi.GetStackResponseObject, error) {
+								var get getStack
+								if !initialGetStackCalled {
+									get = ttt.initialGetStack()
+									initialGetStackCalled = true
+								} else {
+									if !deleteStackCalled {
+										t.Error("getStack called before deleteStack")
+										return nil, errors.New("unexpected getStacks call")
+									}
+									if len(getStackRequests) == 0 {
+										t.Errorf("unexpected getStack call: %v", request)
+										return nil, errors.New("unexpected getStacks call")
+									}
+
+									get = getStackRequests[0]
+									getStackRequests = getStackRequests[1:]
+								}
+
+								// We are in synctest bubble, time is deterministic.
+								if now := now(); !now.Equal(get.callTime) {
+									t.Errorf("getStack called at: %v; want = %v", now, get.callTime)
+								}
+								if diff := cmp.Diff(get.request, request); diff != "" {
+									t.Errorf("GetStack request mismatch (-want +got):\n%s", diff)
+								}
+
+								if get.final {
+									setState(statePollingDone)
+								}
+
+								return get.response, nil
 							},
 						})
 
