@@ -47,9 +47,9 @@ scts stack versions
 #### Create stack
 
 ```sh
-scts stack create                     # Create stack with latest stable Splunk version.
-scts stack create --version <version> # Specify custom stack version
-scts stack create --wait              # Wait till stack is in RUNNING state.
+scts stack create                            # Create stack with latest stable Splunk version.
+scts stack create --splunk-version <version> # Specify custom stack version
+scts stack create --wait                     # Wait till stack is in RUNNING state.
 ```
 
 #### Delete stack
