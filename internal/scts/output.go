@@ -86,6 +86,9 @@ func writeElement[T any](out io.Writer, format outputFormat, data T) error {
 
 type splunkVersionStatus string
 
+// Kept to document the API's possible status values.
+//
+//nolint:unused
 const (
 	splunkVersionStatusReleased   splunkVersionStatus = "released"
 	splunkVersionStatusUnreleased splunkVersionStatus = "unreleased"

@@ -15,7 +15,8 @@
   that test observable behaviour of the CLI, rather than testing internal methods.
 - Comments explain "why", not "what".
 - Before commiting, enable the tracked pre-commit hook with `make install-hooks`.
-- Follow Go naming conventions regarding naming packages, exported structs, and interfaces.
+- Naming follows [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments) for packages, identifiers (MixedCaps, initialisms like `ID`/`URL`), and interfaces.
+- Tests follow [`testing`](https://pkg.go.dev/testing) naming (`TestXxx` in `<file>_test.go`, same package) and [Useful Test Failures](https://go.dev/wiki/CodeReviewComments#useful-test-failures) messages (`Func(args) = got; want want`); golden fixtures live in `testdata/<TestName>/<case>`, regenerated with `go test ./internal/scts -run TestCaptureOutput -update`.
 - Formatting-only change: `gofmt -l .` must report nothing.
 - Dependency or `go.mod`/`go.sum` change: `go mod tidy -diff` must report no diff.
 - Behavior change to a CLI command or `internal/scts`: run `go test ./internal/scts/...`, adding or extending an integration test in `internal/scts/*_test.go` that calls `internal/scts.Run`.
