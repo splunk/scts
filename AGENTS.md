@@ -1,10 +1,11 @@
+What is the purpose of this file?
+
 ## Routing
 - [README.md](./README.md): project overview, installation, and the full `scts` command reference.
 - [Makefile](./Makefile): `make lint` runs golangci-lint; `make install-hooks` wires the pre-commit hook; `make generate-sctsapi` regenerates the API client.
 - [internal/scts](./internal/scts): CLI entrypoint `Run`, exercised by `*_test.go` integration tests in the same package.
 - [internal/sctsapi](./internal/sctsapi): generated SCTS API client; regenerate via `make generate-sctsapi`, do not hand-edit `gen.go`.
 - [internal/textoutput](./internal/textoutput): human-readable output formatting used by `internal/scts`.
-
 
 ## Intentional repository choices
 - The absence of `.env.example` and `.env.template` is intentional: this CLI uses runtime environment variables and user-level configuration, so a repository-provided env file is not required. Don’t add a placeholder solely to satisfy a generic checklist.
