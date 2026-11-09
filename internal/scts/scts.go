@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -85,6 +86,7 @@ func Run(
 		stdin:        stdin,
 		stdout:       stdout,
 		httpClient:   httpClient,
+		version:      version,
 	}
 
 	cmd := &cli.Command{
@@ -395,6 +397,7 @@ type sctsCLI struct {
 	stdin        io.Reader
 	stdout       io.Writer
 	httpClient   *http.Client
+	version      string
 }
 
 // apiClient builds an SCTS API client from the CLI's resolved config: auth
@@ -410,10 +413,16 @@ func (s *sctsCLI) apiClient() (*sctsapi.ClientWithResponses, error) {
 		Timeout:       time.Duration(s.timeout) * time.Second,
 	}
 
+	runtimeVersion := strings.TrimPrefix(runtime.Version(), "go")
+	// remove the parentheses around versions such as (devel)
+	cliVersion := strings.Trim(s.version, "()")
+	userAgent := fmt.Sprintf("scts-cli/%s go/%s", cliVersion, runtimeVersion)
+
 	c, err := sctsapi.NewClientWithResponses(s.apiURL,
 		sctsapi.WithHTTPClient(httpClient),
 		sctsapi.WithRequestEditorFn(func(ctx context.Context, req *http.Request) error {
 			req.Header.Set("Authorization", "Bearer "+s.token)
+			req.Header.Set("User-Agent", userAgent)
 			return nil
 		}),
 	)

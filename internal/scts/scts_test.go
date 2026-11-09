@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -422,6 +423,65 @@ func TestConfigAndAuthLoading(t *testing.T) {
 			}
 			if tt.outputNotContains != "" && (strings.Contains(stdout.String(), tt.outputNotContains) || strings.Contains(stderr.String(), tt.outputNotContains)) {
 				t.Errorf("output leaked secret value: stdout = %q, stderr = %q", stdout.String(), stderr.String())
+			}
+		})
+	}
+}
+
+func TestUserAgentHeader(t *testing.T) {
+	runtimeVersion := strings.TrimPrefix(runtime.Version(), "go")
+
+	tests := []struct {
+		name          string
+		wantUserAgent string
+		version       string
+	}{
+		{
+			name:          "valid version",
+			wantUserAgent: fmt.Sprintf("scts-cli/v1.2.3 go/%s", runtimeVersion),
+			version:       "v1.2.3",
+		},
+		{
+			name:          "devel version",
+			wantUserAgent: fmt.Sprintf("scts-cli/devel go/%s", runtimeVersion),
+			version:       "(devel)",
+		},
+		{
+			name:          "unknown version",
+			wantUserAgent: fmt.Sprintf("scts-cli/unknown go/%s", runtimeVersion),
+			version:       "(unknown)",
+		},
+		{
+			name:          "commit version",
+			wantUserAgent: fmt.Sprintf("scts-cli/v0.0.0-20261109120000-abcdef123456 go/%s", runtimeVersion),
+			version:       "v0.0.0-20261109120000-abcdef123456",
+		},
+	}
+
+	args := []string{"scts", "--output", "json", "stack", "list"}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("User-Agent"); got != tc.wantUserAgent {
+					t.Errorf("User-Agent header = %q; want %q", got, tc.wantUserAgent)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				if err := json.MarshalWrite(w, sctsapi.StackListResponse{}); err != nil {
+					t.Fatal(err)
+				}
+			}))
+			t.Cleanup(apiServer.Close)
+			t.Setenv("SCTS_API_URL", apiServer.URL)
+			t.Setenv("SCTS_TOKEN", "test-token")
+			testSetConfigDir(t, t.TempDir())
+			httpClient := apiServer.Client()
+
+			var stdout, stderr bytes.Buffer
+			code := Run(t.Context(), tc.version, args, noUseReader{t}, &stdout, &stderr, httpClient)
+			if code != 0 {
+				t.Errorf("Run() = %v; want = 0; stderr = %q", code, stderr.String())
 			}
 		})
 	}
