@@ -31,7 +31,7 @@ Login user-wide with:
 scts login
 ```
 
-Create an access token at [Developer Portal](https://dev.splunk.com/developer-program/keys/).
+Create an access token (API key) at [Developer Program](https://dev.splunk.com/developer-program/keys/).
 This command will ask you for SCTS token and will store it in the user configuration file (see [Configuration](#configuration)).
 From now on this will be the default token used for all SCTS stack management operations.
 
@@ -47,7 +47,7 @@ SCTS_TOKEN="<token>" scts [<subcommand> ...]
 
 The default configuration file is:
 
-- Linux: `$XDG_CONFIG_HOME/scts/scts.json`, or `$HOME/.config/scts/scts.json` when unset.
+- Linux: `$XDG_CONFIG_HOME/scts/scts.json`, or `$HOME/.config/scts/scts.json` when [`$XDG_CONFIG_HOME`](https://specifications.freedesktop.org/basedir/latest/) is empty.
 - macOS: `$HOME/Library/Application Support/scts/scts.json`.
 - Windows: `%AppData%\scts\scts.json`.
 
@@ -76,7 +76,7 @@ scts stack delete <id>
 scts stack delete --wait <id> # Wait till stack is fully removed
 ```
 
-Deletion prompts for confirmation in text mode; use `--yes` to skip it.
+Stack deletion prompts for confirmation in text mode; use `--yes` to skip it.
 JSON mode skips confirmation and does not support `--yes`.
 
 #### List all stacks
