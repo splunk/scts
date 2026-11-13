@@ -23,7 +23,6 @@ jobs:
               echo "Expected a release tag of the form vMAJOR.MINOR.PATCH" >&2
               exit 1
             fi
-            echo "release_tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
             echo "label=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
             # Label for manually triggered runs. Manual runs only build
@@ -35,22 +34,21 @@ jobs:
           LABEL: ${{ steps.metadata.outputs.label }}
         run: |
           dist="$RUNNER_TEMP/dist"
-          mkdir -p "$dist"
+          tmp="$RUNNER_TEMP/tmp"
+          mkdir -p "$dist" "$tmp"
+          cp LICENSE "$tmp/LICENSE"
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             export GOOS="${target%/*}" GOARCH="${target#*/}"
-            stage="$RUNNER_TEMP/stage/$GOOS-$GOARCH"
-            mkdir -p "$stage"
             binary=scts
             if [[ "$GOOS" == windows ]]; then binary=scts.exe; fi
-            go build -o "$stage/$binary" ./cmd/scts
-            cp LICENSE "$stage/LICENSE"
+            go build -o "$tmp/$binary" ./cmd/scts
             archive="$dist/scts_${LABEL}_${GOOS}_${GOARCH}"
             if [[ "$GOOS" == windows ]]; then
               archive+=.zip
-              (cd "$stage" && zip "$archive" "$binary" LICENSE)
+              (cd "$tmp" && zip "$archive" "$binary" LICENSE)
             else
               archive+=.tar.gz
-              tar -czf "$archive" -C "$stage" "$binary" LICENSE
+              tar -czf "$archive" -C "$tmp" "$binary" LICENSE
             fi
           done
           cd "$dist"
@@ -70,10 +68,9 @@ jobs:
         working-directory: ${{ runner.temp }}/dist
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.metadata.outputs.release_tag }}
         run: |
           sha256sum --check checksums.txt
-          assets=(scts_"${RELEASE_TAG}"_*.tar.gz scts_"${RELEASE_TAG}"_*.zip)
+          assets=(scts_"${GITHUB_REF_NAME}"_*.tar.gz scts_"${GITHUB_REF_NAME}"_*.zip)
           test "${#assets[@]}" -eq 5
-          gh release create "$RELEASE_TAG" "${assets[@]}" checksums.txt \
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" checksums.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
