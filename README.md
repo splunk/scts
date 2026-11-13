@@ -124,6 +124,17 @@ Install `golangci-lint`, then enable the tracked Git hook:
 make install-hooks
 ```
 
+### Releasing
+
+To publish a release, create and push a version tag (replace `v0.1.0` with the desired version):
+
+```sh
+git tag -a v0.1.0 -m "Release v0.1.0"
+git push origin v0.1.0
+```
+
+The release workflow builds and publishes the release automatically.
+
 ### Architecture
 
 - `cmd/scts` — binary entrypoint, delegates to `internal/scts`.
