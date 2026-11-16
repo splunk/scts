@@ -74,7 +74,7 @@ scts stack create --wait                     # Wait till stack is in RUNNING sta
 ```sh
 scts stack delete <id>
 scts stack delete --wait <id> # Wait till stack is fully removed
-scts stack delete --yes <id> # Skip confirmation in text mode
+scts stack delete --yes <id>  # Skip confirmation in text mode
 ```
 
 #### List all stacks
