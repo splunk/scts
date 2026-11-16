@@ -804,9 +804,9 @@ TerminationDate 2000-01-02 00:00:00
 			getStackRequests: func() []getStack {
 				return []getStack{{
 					final:    true,
-					callTime: now().Add(time.Minute),
+					callTime: now(),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-					response: sctsapi.GetStack200JSONResponse(stackDetail("10.6", sctsapi.RUNNING)),
+					response: sctsapi.GetStack200JSONResponse{Body: stackDetail("10.6", sctsapi.RUNNING)},
 				}}
 			},
 
@@ -878,7 +878,7 @@ Password        password
 					final:    true,
 					callTime: now(),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-					response: sctsapi.GetStack200JSONResponse(stackDetail("10.6", sctsapi.RUNNING)),
+					response: sctsapi.GetStack200JSONResponse{Body: stackDetail("10.6", sctsapi.RUNNING)},
 				}}
 			},
 
@@ -937,16 +937,19 @@ Password        password
 				var out []getStack
 				for i := range 10 {
 					out = append(out, getStack{
-						callTime: now().Add(time.Duration(i+1) * time.Minute),
+						callTime: now().Add(time.Duration(i) * time.Minute),
 						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-						response: sctsapi.GetStack200JSONResponse(stackDetail("10.6", sctsapi.CREATING)),
+						response: sctsapi.GetStack200JSONResponse{
+							Body:    stackDetail("10.6", sctsapi.CREATING),
+							Headers: sctsapi.GetStack200ResponseHeaders{RetryAfter: new(60)},
+						},
 					})
 				}
 				out = append(out, getStack{
 					final:    true,
-					callTime: now().Add(time.Minute * 11),
+					callTime: now().Add(time.Minute * 10),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-					response: sctsapi.GetStack200JSONResponse(stackDetail("10.6", sctsapi.RUNNING)),
+					response: sctsapi.GetStack200JSONResponse{Body: stackDetail("10.6", sctsapi.RUNNING)},
 				})
 				return out
 			},
@@ -1005,6 +1008,176 @@ Password        password
 			},
 		},
 
+		{
+			name: "Retry-After header",
+			args: []string{"scts", "stack", "create", "--wait"},
+
+			createStackRequest: sctsapi.CreateStackRequestObject{
+				Body: &sctsapi.CreateStackJSONRequestBody{},
+			},
+			createStackResponse: func() sctsapi.CreateStackResponseObject {
+				return sctsapi.CreateStack202JSONResponse(stackSummary("10.6", sctsapi.CREATING))
+			},
+			getStackRequests: func() []getStack {
+				return []getStack{
+					{
+						callTime: now(),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse{
+							Body:    stackDetail("10.6", sctsapi.CREATING),
+							Headers: sctsapi.GetStack200ResponseHeaders{RetryAfter: new(30)},
+						},
+					},
+					{
+						callTime: now().Add(30 * time.Second),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse{
+							Body:    stackDetail("10.6", sctsapi.CREATING),
+							Headers: sctsapi.GetStack200ResponseHeaders{RetryAfter: new(90)},
+						},
+					},
+					{
+						final:    true,
+						callTime: now().Add(120 * time.Second),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse{Body: stackDetail("10.6", sctsapi.RUNNING)},
+					},
+				}
+			},
+
+			wantExitCode: 0,
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{
+					{
+						typ: opTypeStdout,
+						data: `Stack creation scheduled
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           CREATING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Waiting for stack to be in RUNNING state
+`,
+					},
+					{typ: opTypeState, data: statePollingDone},
+					{
+						typ: opTypeStdout,
+						data: `Stack up and running; details:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+URL             https://example.com
+Username        admin
+Password        password
+`,
+					},
+				},
+				outputFormatJSON: []operation{
+					{typ: opTypeState, data: statePollingDone},
+					{
+						typ: opTypeStdout,
+						data: `{
+    "id": "foo-1",
+    "name": "foo",
+    "splunkVersion": "10.6",
+    "state": "RUNNING",
+    "createdAt": "2000-01-01T00:00:00Z",
+    "terminationDate": "2000-01-02T00:00:00Z",
+    "stackAccessDetails": {
+        "url": "https://example.com",
+        "username": "admin",
+        "password": "password"
+    }
+}
+`,
+					},
+				},
+			},
+		},
+		{
+			// Should not happen in practice, but just to be on the safe side.
+			name: "missing Retry-After header",
+			args: []string{"scts", "stack", "create", "--wait"},
+
+			createStackRequest: sctsapi.CreateStackRequestObject{
+				Body: &sctsapi.CreateStackJSONRequestBody{},
+			},
+			createStackResponse: func() sctsapi.CreateStackResponseObject {
+				return sctsapi.CreateStack202JSONResponse(stackSummary("10.6", sctsapi.CREATING))
+			},
+			getStackRequests: func() []getStack {
+				return []getStack{
+					{
+						callTime: now(),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse{Body: stackDetail("10.6", sctsapi.CREATING)},
+					},
+					{
+						final:    true,
+						callTime: now().Add(fallbackPollInterval),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse{Body: stackDetail("10.6", sctsapi.RUNNING)},
+					},
+				}
+			},
+
+			wantExitCode: 0,
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{
+					{
+						typ: opTypeStdout,
+						data: `Stack creation scheduled
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           CREATING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Waiting for stack to be in RUNNING state
+`,
+					},
+					{typ: opTypeState, data: statePollingDone},
+					{
+						typ: opTypeStdout,
+						data: `Stack up and running; details:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+URL             https://example.com
+Username        admin
+Password        password
+`,
+					},
+				},
+				outputFormatJSON: []operation{
+					{typ: opTypeState, data: statePollingDone},
+					{
+						typ: opTypeStdout,
+						data: `{
+    "id": "foo-1",
+    "name": "foo",
+    "splunkVersion": "10.6",
+    "state": "RUNNING",
+    "createdAt": "2000-01-01T00:00:00Z",
+    "terminationDate": "2000-01-02T00:00:00Z",
+    "stackAccessDetails": {
+        "url": "https://example.com",
+        "username": "admin",
+        "password": "password"
+    }
+}
+`,
+					},
+				},
+			},
+		},
 		{
 			name: "explicit latest version",
 			args: []string{"scts", "stack", "create", "--splunk-version", "latest"},
@@ -1505,7 +1678,7 @@ TerminationDate 2000-01-02 00:00:00
 			getStackRequests: func() []getStack {
 				return []getStack{{
 					final:    true,
-					callTime: now().Add(time.Minute),
+					callTime: now(),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
 					response: sctsapi.GetStack401JSONResponse{
 						UnauthorizedJSONResponse: sctsapi.UnauthorizedJSONResponse{Message: "invalid token"},
@@ -1555,7 +1728,7 @@ Waiting for stack to be in RUNNING state
 			getStackRequests: func() []getStack {
 				return []getStack{{
 					final:    true,
-					callTime: now().Add(time.Minute),
+					callTime: now(),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
 					response: sctsapi.GetStack403JSONResponse{
 						ForbiddenJSONResponse: sctsapi.ForbiddenJSONResponse{Message: "insufficient permissions"},
@@ -1605,7 +1778,7 @@ Waiting for stack to be in RUNNING state
 			getStackRequests: func() []getStack {
 				return []getStack{{
 					final:    true,
-					callTime: now().Add(time.Minute),
+					callTime: now(),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
 					response: sctsapi.GetStack404JSONResponse{
 						NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"},
@@ -1655,7 +1828,7 @@ Waiting for stack to be in RUNNING state
 			getStackRequests: func() []getStack {
 				return []getStack{{
 					final:    true,
-					callTime: now().Add(time.Minute),
+					callTime: now(),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
 					response: sctsapi.GetStack500JSONResponse{
 						InternalServerErrorJSONResponse: sctsapi.InternalServerErrorJSONResponse{Message: "internal failure"},
@@ -1856,7 +2029,7 @@ func TestDeleteStack(t *testing.T) {
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -1888,7 +2061,7 @@ Confirm by typing [y|n]: `,
 			pollingGetStack: func() []getStack {
 				return []getStack{{
 					final:    true,
-					callTime: now().Add(time.Minute),
+					callTime: now(),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
 					response: sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"}},
 				}}
@@ -1900,7 +2073,7 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -1938,14 +2111,17 @@ Confirm by typing [y|n]: `,
 				var out []getStack
 				for i := range 10 {
 					out = append(out, getStack{
-						callTime: now().Add(time.Duration(i+1) * time.Minute),
+						callTime: now().Add(time.Duration(i) * time.Minute),
 						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-						response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.STOPPING)),
+						response: sctsapi.GetStack200JSONResponse{
+							Body:    stackDetail(sctsapi.STOPPING),
+							Headers: sctsapi.GetStack200ResponseHeaders{RetryAfter: new(60)},
+						},
 					})
 				}
 				out = append(out, getStack{
 					final:    true,
-					callTime: now().Add(11 * time.Minute),
+					callTime: now().Add(10 * time.Minute),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
 					response: sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"}},
 				})
@@ -1958,7 +2134,131 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "Y\n"},
+						{typ: opTypeStdout, data: "Waiting for stack to be fully stopped\n"},
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "Stack successfully stopped and removed\n"},
+					},
+				},
+				outputFormatJSON: outputFormatTestCase{
+					operations: []operation{
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "{}\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		},
+		{
+			name:                "Retry-After header",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack: func() []getStack {
+				return []getStack{
+					{
+						callTime: now(),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse{
+							Body:    stackDetail(sctsapi.STOPPING),
+							Headers: sctsapi.GetStack200ResponseHeaders{RetryAfter: new(30)},
+						},
+					},
+					{
+						callTime: now().Add(30 * time.Second),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse{
+							Body:    stackDetail(sctsapi.STOPPING),
+							Headers: sctsapi.GetStack200ResponseHeaders{RetryAfter: new(90)},
+						},
+					},
+					{
+						final:    true,
+						callTime: now().Add(120 * time.Second),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"}},
+					},
+				}
+			},
+			args: []string{"scts", "stack", "delete", "foo-1", "--wait"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
+						}
+					},
+					operations: []operation{
+						{
+							typ: opTypeStdout,
+							data: `You are about to delete stack:
+ID              foo-1
+Name            foo
+SplunkVersion   10.6
+State           RUNNING
+CreatedAt       2000-01-01 00:00:00
+TerminationDate 2000-01-02 00:00:00
+Confirm by typing [y|n]: `,
+						},
+						{typ: opTypeStdin, data: "Y\n"},
+						{typ: opTypeStdout, data: "Waiting for stack to be fully stopped\n"},
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "Stack successfully stopped and removed\n"},
+					},
+				},
+				outputFormatJSON: outputFormatTestCase{
+					operations: []operation{
+						{typ: opTypeState, data: statePollingDone},
+						{typ: opTypeStdout, data: "{}\n"},
+					},
+				},
+			},
+			wantExitCode: 0,
+		},
+		{
+			// Should not happen in practice, but just to be on the safe side.
+			name:                "no Retry-After header",
+			deleteStackRequest:  sctsapi.DeleteStackRequestObject{StackId: "foo-1"},
+			deleteStackResponse: sctsapi.DeleteStack204Response{},
+			pollingGetStack: func() []getStack {
+				return []getStack{
+					{
+						callTime: now(),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.STOPPING)},
+					},
+					{
+						final:    true,
+						callTime: now().Add(fallbackPollInterval),
+						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+						response: sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"}},
+					},
+				}
+			},
+			args: []string{"scts", "stack", "delete", "foo-1", "--wait"},
+			outputFormat: map[outputFormat]outputFormatTestCase{
+				outputFormatText: outputFormatTestCase{
+					initialGetStack: func() getStack {
+						return getStack{
+							callTime: now(),
+							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -2014,7 +2314,7 @@ Confirm by typing [y|n]: `,
 			pollingGetStack: func() []getStack {
 				return []getStack{{
 					final:    true,
-					callTime: now().Add(time.Minute),
+					callTime: now(),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
 					response: sctsapi.GetStack404JSONResponse{NotFoundJSONResponse: sctsapi.NotFoundJSONResponse{Message: "stack not found"}},
 				}}
@@ -2045,7 +2345,7 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -2081,7 +2381,7 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -2115,7 +2415,7 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -2149,7 +2449,7 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -2186,7 +2486,7 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -2311,7 +2611,7 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
@@ -2383,14 +2683,17 @@ Confirm by typing [y|n]: `,
 				var out []getStack
 				for i := range 3 {
 					out = append(out, getStack{
-						callTime: now().Add(time.Duration(i+1) * time.Minute),
+						callTime: now().Add(time.Duration(i) * time.Minute),
 						request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-						response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.STOPPING)),
+						response: sctsapi.GetStack200JSONResponse{
+							Body:    stackDetail(sctsapi.STOPPING),
+							Headers: sctsapi.GetStack200ResponseHeaders{RetryAfter: new(60)},
+						},
 					})
 				}
 				out = append(out, getStack{
 					final:    true,
-					callTime: now().Add(4 * time.Minute),
+					callTime: now().Add(3 * time.Minute),
 					request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
 					response: tc.response,
 				})
@@ -2403,7 +2706,7 @@ Confirm by typing [y|n]: `,
 						return getStack{
 							callTime: now(),
 							request:  sctsapi.GetStackRequestObject{StackId: "foo-1"},
-							response: sctsapi.GetStack200JSONResponse(stackDetail(sctsapi.RUNNING)),
+							response: sctsapi.GetStack200JSONResponse{Body: stackDetail(sctsapi.RUNNING)},
 						}
 					},
 					operations: []operation{
