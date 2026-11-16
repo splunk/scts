@@ -5,7 +5,7 @@
 SCTS CLI exposes [Splunk Cloud Testing Sandbox (SCTS) API](https://scts.dev.splunk.com/openapi.json)
 functionalities as a Command Line Interface (CLI).
 
-Sign in to [Developer Portal](https://dev.splunk.com/) to gain SCTS API access.
+Sign in to [Developer Program](https://dev.splunk.com/developer-program/) to gain SCTS API access
 
 ## Installation
 
@@ -74,10 +74,8 @@ scts stack create --wait                     # Wait till stack is in RUNNING sta
 ```sh
 scts stack delete <id>
 scts stack delete --wait <id> # Wait till stack is fully removed
+scts stack delete --yes <id> # Skip confirmation in text mode
 ```
-
-Stack deletion prompts for confirmation in text mode; use `--yes` to skip it.
-JSON mode skips confirmation and does not support `--yes`.
 
 #### List all stacks
 
