@@ -1,0 +1,76 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Setup Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Validate release tag and choose archive label
+        id: metadata
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "Expected a release tag of the form vMAJOR.MINOR.PATCH" >&2
+              exit 1
+            fi
+            echo "label=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            # Label for manually triggered runs. Manual runs only build
+            echo "label=dev-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and package all targets
+        env:
+          CGO_ENABLED: "0"
+          LABEL: ${{ steps.metadata.outputs.label }}
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          tmp="$RUNNER_TEMP/tmp"
+          mkdir -p "$dist" "$tmp"
+          cp LICENSE "$tmp/LICENSE"
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            export GOOS="${target%/*}" GOARCH="${target#*/}"
+            binary=scts
+            if [[ "$GOOS" == windows ]]; then binary=scts.exe; fi
+            go build -o "$tmp/$binary" ./cmd/scts
+            archive="$dist/scts_${LABEL}_${GOOS}_${GOARCH}"
+            if [[ "$GOOS" == windows ]]; then
+              archive+=.zip
+              (cd "$tmp" && zip "$archive" "$binary" LICENSE)
+            else
+              archive+=.tar.gz
+              tar -czf "$archive" -C "$tmp" "$binary" LICENSE
+            fi
+          done
+          cd "$dist"
+          sha256sum ./*.tar.gz ./*.zip | sed 's|  ./|  |' > checksums.txt
+          test "$(wc -l < checksums.txt)" -eq 5
+          sha256sum --check checksums.txt
+      - name: Upload archives and checksums
+        # Keep manual build outputs downloadable without publishing a release.
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: scts-distribution
+          path: ${{ runner.temp }}/dist/*
+          if-no-files-found: error
+      - name: Publish release with verified assets
+        if: github.event_name == 'push'
+        working-directory: ${{ runner.temp }}/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check checksums.txt
+          assets=(scts_"${GITHUB_REF_NAME}"_*.tar.gz scts_"${GITHUB_REF_NAME}"_*.zip)
+          test "${#assets[@]}" -eq 5
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

@@ -5,9 +5,15 @@
 SCTS CLI exposes [Splunk Cloud Testing Sandbox (SCTS) API](https://scts.dev.splunk.com/openapi.json)
 functionalities as a Command Line Interface (CLI).
 
-Sign in to [Developer Portal](https://dev.splunk.com/) to gain SCTS API access.
+Sign in to [Developer Program](https://dev.splunk.com/developer-program/) to gain SCTS API access
 
 ## Installation
+
+### Binary releases
+
+You can download the official SCTS binaries from the [releases page](https://github.com/splunk/scts/releases).
+
+### From source (Go required)
 
 ```sh
 go install github.com/splunk/scts/cmd/scts@latest
@@ -25,7 +31,8 @@ Login user-wide with:
 scts login
 ```
 
-This command will ask you for SCTS token and will store it at `$XDG_CONFIG_HOME/scts/scts.json`.
+Create an access token (API key) at [Developer Program](https://dev.splunk.com/developer-program/keys/).
+This command will ask you for SCTS token and will store it in the user configuration file (see [Configuration](#configuration)).
 From now on this will be the default token used for all SCTS stack management operations.
 
 #### SCTS_TOKEN
@@ -35,6 +42,16 @@ From now on this will be the default token used for all SCTS stack management op
 ```sh
 SCTS_TOKEN="<token>" scts [<subcommand> ...]
 ```
+
+### Configuration
+
+The default configuration file is:
+
+- Linux: `$XDG_CONFIG_HOME/scts/scts.json`, or `$HOME/.config/scts/scts.json` when [`$XDG_CONFIG_HOME`](https://specifications.freedesktop.org/basedir/latest/) is empty.
+- macOS: `$HOME/Library/Application Support/scts/scts.json`.
+- Windows: `%AppData%\scts\scts.json`.
+
+Override the path with `--config <path>` or `SCTS_CONFIG` (the flag takes precedence).
 
 ### Stack management
 
@@ -57,6 +74,7 @@ scts stack create --wait                     # Wait till stack is in RUNNING sta
 ```sh
 scts stack delete <id>
 scts stack delete --wait <id> # Wait till stack is fully removed
+scts stack delete --yes <id>  # Skip confirmation in text mode
 ```
 
 #### List all stacks
@@ -103,6 +121,17 @@ Install `golangci-lint`, then enable the tracked Git hook:
 ```sh
 make install-hooks
 ```
+
+### Releasing
+
+To publish a release, create and push a version tag (replace `v0.1.0` with the desired version):
+
+```sh
+git tag -a v0.1.0 -m "Release v0.1.0"
+git push origin v0.1.0
+```
+
+The release workflow builds and publishes the release automatically.
 
 ### Architecture
 
