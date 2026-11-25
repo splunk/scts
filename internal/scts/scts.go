@@ -470,6 +470,8 @@ func (s *sctsCLI) getVersions(ctx context.Context) error {
 	return nil
 }
 
+const fallbackPollInterval = time.Minute * 5 // Used in case of no Retry-After header, instead of returning an error.
+
 func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVersion) error {
 	apiClient, err := s.apiClient()
 	if err != nil {
@@ -542,10 +544,10 @@ func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVers
 			}
 		}
 
-		queryStackDetail := func(id string) (stackDetail, error) {
+		queryStackDetail := func(id string) (stackDetail, time.Duration, error) {
 			resp, err := apiClient.GetStackWithResponse(ctx, id)
 			if err != nil {
-				return stackDetail{}, err
+				return stackDetail{}, 0, err
 			}
 			switch {
 			case resp.JSON200 != nil:
@@ -566,17 +568,20 @@ func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVers
 						Password: resp.JSON200.StackAccessDetails.Password,
 					}
 				}
-				return detail, nil
+				if resp.Headers200 != nil && resp.Headers200.RetryAfter != nil {
+					return detail, time.Duration(*resp.Headers200.RetryAfter) * time.Second, nil
+				}
+				return detail, fallbackPollInterval, nil
 			case resp.JSON401 != nil:
-				return stackDetail{}, fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
+				return stackDetail{}, 0, fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
 			case resp.JSON403 != nil:
-				return stackDetail{}, fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+				return stackDetail{}, 0, fmt.Errorf("forbidden: %v", resp.JSON403.Message)
 			case resp.JSON404 != nil:
-				return stackDetail{}, fmt.Errorf("stack deleted during creation: %v", resp.JSON404.Message)
+				return stackDetail{}, 0, fmt.Errorf("stack deleted during creation: %v", resp.JSON404.Message)
 			case resp.JSON500 != nil:
-				return stackDetail{}, fmt.Errorf("server error: %v", resp.JSON500.Message)
+				return stackDetail{}, 0, fmt.Errorf("server error: %v", resp.JSON500.Message)
 			default:
-				return stackDetail{}, fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
+				return stackDetail{}, 0, fmt.Errorf("unexpected response status code: %v", resp.StatusCode())
 			}
 		}
 
@@ -585,18 +590,19 @@ func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVers
 			// Stack is not in CREATING state immediately after creation, likely already RUNNING.
 			// Query stackDetail such that access details get populated (if present).
 			var err error
-			detail, err = queryStackDetail(detail.ID)
+			detail, _, err = queryStackDetail(detail.ID)
 			if err != nil {
 				return err
 			}
 		} else {
 			for detail.State == stackStateCreating {
-				time.Sleep(time.Minute)
+				var retryAfter time.Duration
 				var err error
-				detail, err = queryStackDetail(detail.ID)
+				detail, retryAfter, err = queryStackDetail(detail.ID)
 				if err != nil {
 					return err
 				}
+				time.Sleep(retryAfter)
 			}
 		}
 
@@ -760,8 +766,6 @@ func (s *sctsCLI) deleteStack(ctx context.Context, id string, wait, confirm bool
 
 outer:
 	for {
-		time.Sleep(time.Minute)
-
 		resp, err := apiClient.GetStackWithResponse(ctx, id)
 		if err != nil {
 			return err
@@ -769,6 +773,11 @@ outer:
 		switch {
 		case resp.JSON200 != nil:
 			if resp.JSON200.State == sctsapi.STOPPING {
+				retryAfter := fallbackPollInterval
+				if resp.Headers200 != nil && resp.Headers200.RetryAfter != nil {
+					retryAfter = time.Duration(*resp.Headers200.RetryAfter) * time.Second
+				}
+				time.Sleep(retryAfter)
 				continue
 			}
 		case resp.JSON401 != nil:

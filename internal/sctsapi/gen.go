@@ -934,6 +934,11 @@ func (r DeleteStackResponse) ContentType() string {
 	return ""
 }
 
+// GetStackResponse200Headers the declared response headers of an HTTP 200 response for GetStack
+type GetStackResponse200Headers struct {
+	RetryAfter *int
+}
+
 type GetStackResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -947,6 +952,8 @@ type GetStackResponse struct {
 	JSON404 *NotFound
 	// JSON500 the response for an HTTP 500 `application/json` response
 	JSON500 *InternalServerError
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetStackResponse200Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
@@ -1347,6 +1354,19 @@ func ParseGetStackResponse(rsp *http.Response) (*GetStackResponse, error) {
 		}
 		response.JSON500 = &dest
 
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetStackResponse200Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers200 = &headers
 	}
 
 	return response, nil
@@ -1921,15 +1941,25 @@ type GetStackResponseObject interface {
 	VisitGetStackResponse(w http.ResponseWriter) error
 }
 
-type GetStack200JSONResponse StackDetail
+type GetStack200ResponseHeaders struct {
+	RetryAfter *int
+}
+
+type GetStack200JSONResponse struct {
+	Body    StackDetail
+	Headers GetStack200ResponseHeaders
+}
 
 func (response GetStack200JSONResponse) VisitGetStackResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
