@@ -1,6 +1,7 @@
 package textoutput
 
 import (
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -199,6 +200,11 @@ id-1 Alice extra val
 	{
 		date := time.Date(2026, time.January, 01, 01, 01, 01, 01, time.Local)
 		testCase(t, "time.Time", struct{ T time.Time }{date}, "T 2026-01-01 01:01:01\n", "T\n2026-01-01 01:01:01\n")
+	}
+	{
+		date := time.Date(2026, time.January, 01, 01, 01, 01, 01, time.UTC)
+		localStr := date.In(time.Local).Format(time.DateTime)
+		testCase(t, "time.Time", struct{ T time.Time }{date}, fmt.Sprintf("T %v\n", localStr), fmt.Sprintf("T\n%v\n", localStr))
 	}
 
 	testCase(t, "control chars", struct {
