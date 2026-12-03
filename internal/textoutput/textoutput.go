@@ -8,9 +8,18 @@ import (
 	"iter"
 	"reflect"
 	"strings"
+	"testing"
 	"text/tabwriter"
 	"time"
 )
+
+var TZ = time.Local // For deterministic timezone in tests.
+
+func checkTZUse() {
+	if !testing.Testing() && TZ != time.Local {
+		panic("textoutput.TZ overridden outside of test")
+	}
+}
 
 // MarshalElement writes a single struct value to out as a two-column, aligned
 // key-value list, one field per line:
@@ -397,7 +406,8 @@ func isSupportedType(typ reflect.Type) bool {
 
 func printValue(val reflect.Value) *string {
 	if t, ok := reflect.TypeAssert[time.Time](val); ok {
-		return new(t.Format(time.DateTime))
+		checkTZUse()
+		return new(t.In(TZ).Format(time.DateTime))
 	}
 
 	if val.Kind() == reflect.Pointer && val.IsNil() {

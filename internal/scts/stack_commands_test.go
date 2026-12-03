@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/splunk/scts/internal/sctsapi"
+	"github.com/splunk/scts/internal/textoutput"
 )
 
 func newTestStrictServer(t *testing.T, handler *stackAPIHandler) *httptest.Server {
@@ -108,6 +109,15 @@ func newTestServer(t *testing.T, wantMethod, wantPath string, status int, body a
 	t.Cleanup(server.Close)
 
 	return server
+}
+
+func deterministicTextOutputTimezone(t *testing.T) {
+	t.Helper()
+	prev := textoutput.TZ
+	textoutput.TZ = time.FixedZone("UTC+2", 2*60*60)
+	t.Cleanup(func() {
+		textoutput.TZ = prev
+	})
 }
 
 func TestGetVersions(t *testing.T) {
@@ -270,6 +280,8 @@ func TestGetVersions(t *testing.T) {
 }
 
 func TestListStacks(t *testing.T) {
+	deterministicTextOutputTimezone(t)
+
 	createdAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	terminationDate := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
 
@@ -307,8 +319,8 @@ func TestListStacks(t *testing.T) {
 				outputFormatText: []operation{{
 					typ: opTypeStdout,
 					data: `ID      Name         SplunkVersion State   CreatedAt           TerminationDate
-stack-1 first-stack  10.4          RUNNING 2026-01-01 00:00:00 2026-01-02 00:00:00
-stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:00
+stack-1 first-stack  10.4          RUNNING 2026-01-01 02:00:00 2026-01-02 02:00:00
+stack-2 second-stack 10.2          ERROR   2026-01-01 02:00:00 2026-01-02 02:00:00
 `,
 				}},
 				outputFormatJSON: []operation{{
@@ -451,6 +463,8 @@ stack-2 second-stack 10.2          ERROR   2026-01-01 00:00:00 2026-01-02 00:00:
 }
 
 func TestGetStack(t *testing.T) {
+	deterministicTextOutputTimezone(t)
+
 	const stackID = "stack-123"
 
 	createdAt := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -498,8 +512,8 @@ func TestGetStack(t *testing.T) {
 Name            my-stack
 SplunkVersion   10.4
 State           RUNNING
-CreatedAt       2026-01-01 00:00:00
-TerminationDate 2026-01-02 00:00:00
+CreatedAt       2026-01-01 02:00:00
+TerminationDate 2026-01-02 02:00:00
 `,
 				}},
 				outputFormatJSON: []operation{{
@@ -528,8 +542,8 @@ TerminationDate 2026-01-02 00:00:00
 Name            my-stack
 SplunkVersion   10.4
 State           RUNNING
-CreatedAt       2026-01-01 00:00:00
-TerminationDate 2026-01-02 00:00:00
+CreatedAt       2026-01-01 02:00:00
+TerminationDate 2026-01-02 02:00:00
 URL             https://stack-123.splunkcloud.com
 Username        admin
 Password        generated-password
@@ -689,6 +703,8 @@ Password        generated-password
 }
 
 func TestCreateStack(t *testing.T) {
+	deterministicTextOutputTimezone(t)
+
 	type getStack struct {
 		final    bool
 		callTime time.Time
@@ -770,8 +786,8 @@ func TestCreateStack(t *testing.T) {
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 `,
 					},
 				},
@@ -820,8 +836,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Waiting for stack to be in RUNNING state
 `,
 					},
@@ -833,8 +849,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 URL             https://example.com
 Username        admin
 Password        password
@@ -893,8 +909,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 URL             https://example.com
 Username        admin
 Password        password
@@ -964,8 +980,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Waiting for stack to be in RUNNING state
 `,
 					},
@@ -977,8 +993,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 URL             https://example.com
 Username        admin
 Password        password
@@ -1055,8 +1071,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Waiting for stack to be in RUNNING state
 `,
 					},
@@ -1068,8 +1084,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 URL             https://example.com
 Username        admin
 Password        password
@@ -1135,8 +1151,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Waiting for stack to be in RUNNING state
 `,
 					},
@@ -1148,8 +1164,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 URL             https://example.com
 Username        admin
 Password        password
@@ -1199,8 +1215,8 @@ Password        password
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 `,
 					},
 				},
@@ -1241,8 +1257,8 @@ TerminationDate 2000-01-02 00:00:00
 Name            foo
 SplunkVersion   10.3
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 `,
 					},
 				},
@@ -1297,8 +1313,8 @@ TerminationDate 2000-01-02 00:00:00
 Name            foo
 SplunkVersion   10.8
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 `,
 					},
 				},
@@ -1387,8 +1403,8 @@ TerminationDate 2000-01-02 00:00:00
 Name            foo
 SplunkVersion   10.8
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 `,
 					},
 				},
@@ -1438,8 +1454,8 @@ TerminationDate 2000-01-02 00:00:00
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 `,
 					},
 				},
@@ -1696,8 +1712,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Waiting for stack to be in RUNNING state
 `,
 					},
@@ -1746,8 +1762,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Waiting for stack to be in RUNNING state
 `,
 					},
@@ -1796,8 +1812,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Waiting for stack to be in RUNNING state
 `,
 					},
@@ -1846,8 +1862,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           CREATING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Waiting for stack to be in RUNNING state
 `,
 					},
@@ -1963,6 +1979,8 @@ Waiting for stack to be in RUNNING state
 }
 
 func TestDeleteStack(t *testing.T) {
+	deterministicTextOutputTimezone(t)
+
 	type getStack struct {
 		final    bool
 		callTime time.Time
@@ -2040,8 +2058,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "Y\n"},
@@ -2084,8 +2102,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "Y\n"},
@@ -2145,8 +2163,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "Y\n"},
@@ -2212,8 +2230,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "Y\n"},
@@ -2269,8 +2287,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "Y\n"},
@@ -2356,8 +2374,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: text + "\n"},
@@ -2392,8 +2410,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "y\r\n"},
@@ -2426,8 +2444,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "\t\ry\n"},
@@ -2460,8 +2478,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, err: io.EOF}, // e.g. CTRL-D
@@ -2497,8 +2515,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: text + "\n"},
@@ -2622,8 +2640,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "Y\n"},
@@ -2717,8 +2735,8 @@ ID              foo-1
 Name            foo
 SplunkVersion   10.6
 State           RUNNING
-CreatedAt       2000-01-01 00:00:00
-TerminationDate 2000-01-02 00:00:00
+CreatedAt       2000-01-01 02:00:00
+TerminationDate 2000-01-02 02:00:00
 Confirm by typing [y|n]: `,
 						},
 						{typ: opTypeStdin, data: "Y\n"},
