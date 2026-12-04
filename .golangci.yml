@@ -7,3 +7,17 @@ linters:
     - staticcheck
     - errcheck
     - unused
+    - gocyclo
+    - dupl
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - dupl
+
+  settings:
+    gocyclo:
+      min-complexity: 45
+    dupl:
+      threshold: 100
