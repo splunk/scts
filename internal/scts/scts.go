@@ -207,6 +207,7 @@ func Run(
 					return err
 				},
 				Commands: []*cli.Command{
+					//nolint:dupl
 					{
 						Name:        "versions",
 						Description: "list all supported stack versions",
@@ -309,6 +310,7 @@ func Run(
 							return err
 						},
 					},
+					//nolint:dupl
 					{
 						Name:        "list",
 						Description: "list all stacks",
