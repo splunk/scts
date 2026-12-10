@@ -5,7 +5,9 @@
 SCTS CLI exposes [Splunk Cloud Testing Sandbox (SCTS) API](https://scts.dev.splunk.com/openapi.json)
 functionalities as a Command Line Interface (CLI).
 
-Sign in to [Developer Program](https://dev.splunk.com/developer-program/) to gain SCTS API access
+Sign in to [Developer Program](https://dev.splunk.com/developer-program/) to gain SCTS API access.
+
+SCTS API access is currently available only to selected beta users.
 
 ## Installation
 
