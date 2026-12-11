@@ -99,6 +99,17 @@ The default output mode is text, which is for human use, for programmatic use of
 scts [<subcommand> ...] --output=json
 ```
 
+#### Error codes
+
+In JSON output mode errors include a `code` field. CLI assigns specific codes for:
+
+- `BetaReleaseUnavailable`: no beta release is currently available (`scts create stack --splunk-version=beta`)
+- `InvalidSplunkVersion`: the requested Splunk version is invalid.
+- `MaxStacksLimitReached`: the account has reached its stack limit.
+- `StackFailedToStart`: the created stack did not reach the running state. The
+  error also includes the stack's `stackID` (`scts create stack --wait`).
+- `StackNotFound`: the requested stack does not exist.
+
 ### More details
 
 For more information see respective help pages:
