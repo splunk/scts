@@ -1653,6 +1653,35 @@ TerminationDate 2000-01-02 02:00:00
 			},
 		},
 		{
+			name: "create stack conflict",
+			args: []string{"scts", "stack", "create"},
+
+			createStackRequest: sctsapi.CreateStackRequestObject{
+				Body: &sctsapi.CreateStackJSONRequestBody{},
+			},
+			createStackResponse: func() sctsapi.CreateStackResponseObject {
+				return sctsapi.CreateStack409JSONResponse{
+					ConflictJSONResponse: sctsapi.ConflictJSONResponse{Message: "Max stacks limit reached", Code: "MaxStacksLimitReached"},
+				}
+			},
+			getStackRequests: func() []getStack { return []getStack{} },
+
+			wantExitCode: 1,
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: []operation{
+					{typ: opTypeStderr, data: "conflict: Max stacks limit reached\n"},
+				},
+				outputFormatJSON: []operation{
+					{typ: opTypeStderr, data: `{
+    "error": {
+        "message": "conflict: Max stacks limit reached"
+    }
+}
+`},
+				},
+			},
+		},
+		{
 			name: "create stack server error",
 			args: []string{"scts", "stack", "create"},
 

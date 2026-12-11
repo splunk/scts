@@ -644,6 +644,8 @@ func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVers
 		return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
 	case resp.JSON403 != nil:
 		return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
+	case resp.JSON409 != nil:
+		return fmt.Errorf("conflict: %v", resp.JSON409.Message)
 	case resp.JSON500 != nil:
 		return fmt.Errorf("server error: %v", resp.JSON500.Message)
 	default:
