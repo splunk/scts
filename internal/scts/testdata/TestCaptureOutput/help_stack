@@ -3,8 +3,6 @@ scts stack --help
 scts stack -h
 scts -h stack
 scts --help stack
-scts -h stack create
-scts --help stack create
 -- stdout --
 NAME:
    scts stack - stack management
