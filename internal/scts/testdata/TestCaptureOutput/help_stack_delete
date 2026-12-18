@@ -1,6 +1,7 @@
 scts stack delete --help
 scts stack delete -h
 scts stack --help delete
+scts stack delete foo --help
 -- stdout --
 NAME:
    scts stack delete - delete stack

@@ -1,6 +1,8 @@
 scts stack create --help
 scts stack create -h
 scts stack --help create
+scts -h stack create
+scts --help stack create
 -- stdout --
 NAME:
    scts stack create - create stack

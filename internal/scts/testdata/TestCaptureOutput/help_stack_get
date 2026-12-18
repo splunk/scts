@@ -1,6 +1,8 @@
 scts stack get --help
 scts stack get -h
 scts stack --help get
+scts stack get foo --help
+scts stack get f -h
 -- stdout --
 NAME:
    scts stack get - get stack identified by id
