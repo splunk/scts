@@ -624,7 +624,8 @@ Password        generated-password
 					typ: opTypeStderr,
 					data: `{
     "error": {
-        "message": "not found: stack does not exist"
+        "message": "not found: stack does not exist",
+        "code": "StackNotFound"
     }
 }
 `,
@@ -1361,7 +1362,8 @@ TerminationDate 2000-01-02 02:00:00
 				outputFormatJSON: []operation{
 					{typ: opTypeStderr, data: `{
     "error": {
-        "message": "no beta release available at this time"
+        "message": "no beta release available at this time",
+        "code": "BetaReleaseUnavail"
     }
 }
 `},
@@ -1595,6 +1597,39 @@ TerminationDate 2000-01-02 02:00:00
 			},
 		},
 		{
+			name: "create stack invalid splunk version",
+			args: []string{"scts", "stack", "create"},
+
+			createStackRequest: sctsapi.CreateStackRequestObject{
+				Body: &sctsapi.CreateStackJSONRequestBody{},
+			},
+			createStackResponse: func() sctsapi.CreateStackResponseObject {
+				return sctsapi.CreateStack400JSONResponse{
+					BadRequestJSONResponse: sctsapi.BadRequestJSONResponse{
+						Message: "invalid splunk version",
+						Code:    "InvalidSplunkVersion",
+					},
+				}
+			},
+			getStackRequests: func() []getStack { return []getStack{} },
+
+			wantExitCode: 1,
+			terminalOperations: map[outputFormat][]operation{
+				outputFormatText: {
+					{typ: opTypeStderr, data: "bad request: invalid splunk version\n"},
+				},
+				outputFormatJSON: {
+					{typ: opTypeStderr, data: `{
+    "error": {
+        "message": "bad request: invalid splunk version",
+        "code": "InvalidSplunkVersion"
+    }
+}
+`},
+				},
+			},
+		},
+		{
 			name: "create stack unauthorized",
 			args: []string{"scts", "stack", "create"},
 
@@ -1674,7 +1709,8 @@ TerminationDate 2000-01-02 02:00:00
 				outputFormatJSON: []operation{
 					{typ: opTypeStderr, data: `{
     "error": {
-        "message": "conflict: Max stacks limit reached"
+        "message": "conflict: Max stacks limit reached",
+        "code": "MaxStacksLimitReached"
     }
 }
 `},
@@ -2630,7 +2666,8 @@ Confirm by typing [y|n]: `,
 			wantStderrText: "stack already removed: stack does not exist\n",
 			wantStderrJSON: `{
     "error": {
-        "message": "not found: stack does not exist"
+        "message": "not found: stack does not exist",
+        "code": "StackNotFound"
     }
 }
 `,
