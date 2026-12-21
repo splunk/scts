@@ -21,21 +21,6 @@ import (
 	"github.com/splunk/scts/internal/sctsapi"
 )
 
-func init() {
-	// When --help is passed alongside a positional argument (e.g. `stack get myid --help`),
-	// urfave/cli mistakenly treats the positional arg as a subcommand name and fails with
-	// "No help topic for 'myid'". Override ShowCommandHelp to fall back to showing the
-	// command's own help when the requested name is not an actual subcommand.
-	cli.ShowCommandHelp = func(ctx context.Context, c *cli.Command, name string) error {
-		for _, sub := range c.Commands {
-			if sub.HasName(name) {
-				return cli.DefaultShowCommandHelp(ctx, c, name)
-			}
-		}
-		return cli.ShowSubcommandHelp(c)
-	}
-}
-
 func Run(
 	ctx context.Context,
 	version string,
