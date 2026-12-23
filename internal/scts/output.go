@@ -147,8 +147,21 @@ func (s stackListResult) MarshalJSONTo(e *jsontext.Encoder) error {
 	}{[]stackSummary(s)})
 }
 
+type errorCode string
+
+// Remember to keep the error codes section in README up to date when changing the [errorCode] enum.
+const (
+	errorCodeMaxStacksLimitReached = "MaxStacksLimitReached"
+	errorCodeInvalidSplunkVersion  = "InvalidSplunkVersion"
+	errorCodeBetaReleaseUnavail    = "BetaReleaseUnavailable"
+	errorCodeStackFailedToStart    = "StackFailedToStart" // TODO: If we decide not to have ERROR stack state we should remove this.
+	errorCodeStackNotFound         = "StackNotFound"
+)
+
 type commandError struct {
-	err error
+	err       error
+	errorCode errorCode
+	stackID   string // TODO: If we decide not to have ERROR state we should remove this.
 }
 
 func (c commandError) Error() string { return c.err.Error() }
@@ -159,12 +172,17 @@ func wrapInCommandError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return commandError{err}
+	if _, ok := errors.AsType[commandError](err); ok {
+		return err // already wrapped
+	}
+	return commandError{err: err}
 }
 
 // writeError writes error to out encoded in format.
 func writeError(out io.Writer, format outputFormat, err error) error {
-	if _, ok := errors.AsType[commandError](err); !ok {
+	var cmdError commandError
+	var ok bool
+	if cmdError, ok = errors.AsType[commandError](err); !ok {
 		// CLI parsing error. We can't trust the format parameter,
 		// since urfave/cli stops on first error, e.g.:
 		//
@@ -184,12 +202,18 @@ func writeError(out io.Writer, format outputFormat, err error) error {
 	switch format {
 	case outputFormatJSON:
 		type Error struct {
-			Message string `json:"message"`
+			Message string    `json:"message"`
+			Code    errorCode `json:"code,omitzero"`
+			StackID string    `json:"stackID,omitzero"` // TODO: If we decide not to have ERROR stack state we should remove this.
 		}
 		error := struct {
 			Error Error `json:"error"`
 		}{
-			Error{Message: err.Error()},
+			Error{
+				Message: err.Error(),
+				Code:    cmdError.errorCode,
+				StackID: cmdError.stackID,
+			},
 		}
 		err := json.MarshalWrite(out, error, jsonOpts)
 		if err != nil {

@@ -1,32 +1,27 @@
 {
-  "servers": [
-    {
-      "url": "https://scts.dev.splunk.com",
-      "description": "Production"
-    }
-  ],
-  "security": [
-    {
-      "BearerAuth": []
-    }
-  ],
   "tags": [
     {
-      "description": "Stack provisioning and lifecycle management.",
-      "name": "stacks"
+      "name": "stacks",
+      "description": "Stack provisioning and lifecycle management."
     }
   ],
   "paths": {
     "/v1/stacks": {
       "post": {
-        "operationId": "createStack",
-        "requestBody": {
-          "$ref": "#/components/requestBodies/CreateStackRequestBody"
-        },
         "tags": [
           "stacks"
         ],
         "responses": {
+          "202": {
+            "description": "Stack creation accepted. The returned stack's `state` is `CREATING` when provisioning is in progress, or `RUNNING` if the stack is already up and running.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackSummary"
+                }
+              }
+            }
+          },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
@@ -41,22 +36,19 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
-          },
-          "202": {
-            "description": "Stack creation accepted. The returned stack's `state` is `CREATING` when provisioning is in progress, or `RUNNING` if the stack is already up and running.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StackSummary"
-                }
-              }
-            }
           }
         },
         "summary": "Create stack",
-        "description": "Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version."
+        "description": "Create a short-lived Splunk stack. Omit `splunkVersion` or pass `{}` to use the default latest released version.",
+        "operationId": "createStack",
+        "requestBody": {
+          "$ref": "#/components/requestBodies/CreateStackRequestBody"
+        }
       },
       "get": {
+        "tags": [
+          "stacks"
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -80,20 +72,27 @@
         },
         "summary": "List stacks",
         "description": "List active stacks owned by the authenticated user.",
-        "operationId": "listStacks",
-        "tags": [
-          "stacks"
-        ]
+        "operationId": "listStacks"
       }
     },
     "/v1/stacks/versions": {
       "get": {
+        "summary": "List stack versions",
         "description": "List available Splunk versions for stack creation.",
         "operationId": "listStackVersions",
         "tags": [
           "stacks"
         ],
         "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
           "200": {
             "description": "Success.",
             "content": {
@@ -103,32 +102,18 @@
                 }
               }
             }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
           }
-        },
-        "summary": "List stack versions"
+        }
       }
     },
     "/v1/stacks/{stackId}": {
-      "parameters": [
-        {
-          "$ref": "#/components/parameters/StackId"
-        }
-      ],
       "get": {
         "tags": [
           "stacks"
         ],
         "responses": {
           "200": {
+            "description": "Success.",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/RetryAfter"
@@ -140,8 +125,7 @@
                   "$ref": "#/components/schemas/StackDetail"
                 }
               }
-            },
-            "description": "Success."
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -168,6 +152,12 @@
           "stacks"
         ],
         "responses": {
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
           "204": {
             "description": "Stack successfully removed."
           },
@@ -176,18 +166,181 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
           }
         }
-      }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/StackId"
+        }
+      ]
     }
   },
   "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "bearerFormat": "Dev Portal API token",
+        "description": "Paste the Dev Portal API key. The OpenAPI UI sends it in the `Authorization` header.",
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "The request is invalid.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ServiceError"
+            },
+            "examples": {
+              "invalidSplunkVersion": {
+                "$ref": "#/components/examples/InvalidSplunkVersion"
+              },
+              "invalidRequestBody": {
+                "$ref": "#/components/examples/InvalidRequestBody"
+              }
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "The user isn't authenticated.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ServiceError"
+            },
+            "examples": {
+              "missingAPIKey": {
+                "$ref": "#/components/examples/MissingAPIKey"
+              }
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The operation isn't authorized.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ServiceError"
+            },
+            "examples": {
+              "userSuspended": {
+                "$ref": "#/components/examples/UserSuspended"
+              },
+              "userNotWhitelisted": {
+                "$ref": "#/components/examples/UserNotWhitelisted"
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ServiceError"
+            },
+            "examples": {
+              "stackNotFound": {
+                "$ref": "#/components/examples/StackNotFound"
+              }
+            }
+          }
+        },
+        "description": "Stack not found."
+      },
+      "Conflict": {
+        "description": "The request conflicts with the current service state.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ServiceError"
+            },
+            "examples": {
+              "maxStacksLimitReached": {
+                "$ref": "#/components/examples/MaxStacksLimitReached"
+              }
+            }
+          }
+        }
+      },
+      "InternalServerError": {
+        "description": "Internal server error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ServiceError"
+            },
+            "examples": {
+              "internalServerError": {
+                "$ref": "#/components/examples/InternalServerError"
+              }
+            }
+          }
+        }
+      }
+    },
+    "examples": {
+      "InternalServerError": {
+        "value": {
+          "code": "InternalServerError",
+          "message": "Internal server error"
+        }
+      },
+      "InvalidRequestBody": {
+        "value": {
+          "code": "InvalidRequest",
+          "message": "invalid request"
+        }
+      },
+      "InvalidSplunkVersion": {
+        "value": {
+          "code": "InvalidSplunkVersion",
+          "message": "unknown splunk version: 9.9.9999.9"
+        }
+      },
+      "MissingAPIKey": {
+        "value": {
+          "code": "Unauthorized",
+          "message": "missing API Key in request"
+        }
+      },
+      "UserSuspended": {
+        "value": {
+          "code": "Forbidden",
+          "message": "user suspended"
+        }
+      },
+      "UserNotWhitelisted": {
+        "value": {
+          "code": "Forbidden",
+          "message": "user not whitelisted"
+        }
+      },
+      "StackNotFound": {
+        "value": {
+          "code": "NotFound",
+          "message": "resource not found"
+        }
+      },
+      "MaxStacksLimitReached": {
+        "value": {
+          "code": "MaxStacksLimitReached",
+          "message": "maximal stacks limit reached"
+        }
+      }
+    },
+    "headers": {
+      "RetryAfter": {
+        "description": "Seconds to wait before polling this resource again. Sent while the stack `state` is `CREATING` or `STOPPING`",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
     "parameters": {
       "StackId": {
         "name": "stackId",
@@ -201,6 +354,7 @@
     },
     "requestBodies": {
       "CreateStackRequestBody": {
+        "description": "Parameters for stack creation. Pass an empty object to use the default latest released version.",
         "required": true,
         "content": {
           "application/json": {
@@ -214,147 +368,35 @@
               }
             }
           }
-        },
-        "description": "Parameters for stack creation. Pass an empty object to use the default latest released version."
+        }
       }
     },
     "schemas": {
-      "ServiceError": {
+      "StackListResponse": {
         "type": "object",
         "required": [
-          "code",
-          "message"
-        ],
-        "properties": {
-          "code": {
-            "type": "string",
-            "description": "Machine-readable service error code. The set of codes is extensible; clients must handle unknown values."
-          },
-          "message": {
-            "description": "Human readable error message",
-            "type": "string"
-          }
-        }
-      },
-      "CreateStackRequest": {
-        "type": "object",
-        "example": {},
-        "properties": {
-          "splunkVersion": {
-            "description": "Splunk build version to provision. Omit this field to use the default latest released version.",
-            "type": "string"
-          }
-        }
-      },
-      "StackSummary": {
-        "required": [
-          "id",
-          "name",
-          "state",
-          "createdAt",
-          "terminationDate",
-          "splunkVersion"
+          "stacks"
         ],
         "example": {
-          "id": "scts-stack-123",
-          "name": "scts-example",
-          "state": "CREATING",
-          "createdAt": "2026-09-03T12:00:00Z",
-          "terminationDate": "2026-09-10T12:00:00Z",
-          "splunkVersion": "10.0.0"
+          "stacks": [
+            {
+              "name": "scts-example",
+              "state": "RUNNING",
+              "createdAt": "2026-09-03T12:00:00Z",
+              "terminationDate": "2026-09-10T12:00:00Z",
+              "splunkVersion": "10.0.0",
+              "id": "scts-stack-123"
+            }
+          ]
         },
         "properties": {
-          "id": {
-            "description": "Unique stack identifier.",
-            "type": "string"
-          },
-          "name": {
-            "description": "Stack name.",
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/StackState"
-          },
-          "createdAt": {
-            "description": "ISO-8601 timestamp of stack creation.",
-            "type": "string",
-            "format": "date-time"
-          },
-          "terminationDate": {
-            "description": "ISO-8601 timestamp when the stack will be terminated.",
-            "type": "string",
-            "format": "date-time"
-          },
-          "splunkVersion": {
-            "description": "Splunk version running on the stack.",
-            "type": "string"
+          "stacks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StackSummary"
+            }
           }
-        },
-        "type": "object"
-      },
-      "StackDetail": {
-        "required": [
-          "id",
-          "name",
-          "state",
-          "createdAt",
-          "terminationDate",
-          "splunkVersion"
-        ],
-        "example": {
-          "splunkVersion": "10.0.0",
-          "stackAccessDetails": {
-            "url": "https://scts-example.splunkcloud.com",
-            "username": "admin",
-            "password": "generated-password"
-          },
-          "id": "scts-stack-123",
-          "name": "scts-example",
-          "state": "RUNNING",
-          "createdAt": "2026-09-03T12:00:00Z",
-          "terminationDate": "2026-09-10T12:00:00Z"
-        },
-        "properties": {
-          "id": {
-            "description": "Unique stack identifier.",
-            "type": "string"
-          },
-          "name": {
-            "description": "Stack name.",
-            "type": "string"
-          },
-          "state": {
-            "$ref": "#/components/schemas/StackState"
-          },
-          "createdAt": {
-            "description": "ISO-8601 timestamp of stack creation.",
-            "type": "string",
-            "format": "date-time"
-          },
-          "terminationDate": {
-            "description": "ISO-8601 timestamp when the stack will be terminated.",
-            "type": "string",
-            "format": "date-time"
-          },
-          "splunkVersion": {
-            "description": "Splunk version running on the stack.",
-            "type": "string"
-          },
-          "stackAccessDetails": {
-            "description": "Splunk login details. Present only when the stack has access details available.",
-            "$ref": "#/components/schemas/StackAccessDetails"
-          }
-        },
-        "type": "object"
-      },
-      "StackState": {
-        "type": "string",
-        "enum": [
-          "CREATING",
-          "RUNNING",
-          "STOPPING",
-          "ERROR"
-        ]
+        }
       },
       "StackAccessDetails": {
         "type": "object",
@@ -370,9 +412,9 @@
         },
         "properties": {
           "url": {
+            "description": "Splunk web URL for the stack.",
             "type": "string",
-            "format": "uri",
-            "description": "Splunk web URL for the stack."
+            "format": "uri"
           },
           "username": {
             "description": "Username for Splunk web.",
@@ -417,6 +459,7 @@
         }
       },
       "StackVersionsResponse": {
+        "type": "object",
         "required": [
           "versions"
         ],
@@ -431,202 +474,148 @@
         },
         "properties": {
           "versions": {
-            "type": "array",
             "items": {
               "$ref": "#/components/schemas/SplunkVersion"
-            }
+            },
+            "type": "array"
+          }
+        }
+      },
+      "CreateStackRequest": {
+        "properties": {
+          "splunkVersion": {
+            "description": "Splunk build version to provision. Omit this field to use the default latest released version.",
+            "type": "string"
           }
         },
-        "type": "object"
+        "type": "object",
+        "example": {}
       },
-      "StackListResponse": {
+      "StackSummary": {
+        "type": "object",
         "required": [
-          "stacks"
+          "id",
+          "name",
+          "state",
+          "createdAt",
+          "terminationDate",
+          "splunkVersion"
         ],
         "example": {
-          "stacks": [
-            {
-              "name": "scts-example",
-              "state": "RUNNING",
-              "createdAt": "2026-09-03T12:00:00Z",
-              "terminationDate": "2026-09-10T12:00:00Z",
-              "splunkVersion": "10.0.0",
-              "id": "scts-stack-123"
-            }
-          ]
+          "id": "scts-stack-123",
+          "name": "scts-example",
+          "state": "CREATING",
+          "createdAt": "2026-09-03T12:00:00Z",
+          "terminationDate": "2026-09-10T12:00:00Z",
+          "splunkVersion": "10.0.0"
         },
         "properties": {
-          "stacks": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StackSummary"
-            }
+          "id": {
+            "description": "Unique stack identifier.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Stack name.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StackState"
+          },
+          "createdAt": {
+            "description": "ISO-8601 timestamp of stack creation.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "terminationDate": {
+            "description": "ISO-8601 timestamp when the stack will be terminated.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "splunkVersion": {
+            "description": "Splunk version running on the stack.",
+            "type": "string"
           }
+        }
+      },
+      "StackDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "state",
+          "createdAt",
+          "terminationDate",
+          "splunkVersion"
+        ],
+        "example": {
+          "state": "RUNNING",
+          "createdAt": "2026-09-03T12:00:00Z",
+          "terminationDate": "2026-09-10T12:00:00Z",
+          "splunkVersion": "10.0.0",
+          "stackAccessDetails": {
+            "url": "https://scts-example.splunkcloud.com",
+            "username": "admin",
+            "password": "generated-password"
+          },
+          "id": "scts-stack-123",
+          "name": "scts-example"
         },
-        "type": "object"
-      }
-    },
-    "securitySchemes": {
-      "BearerAuth": {
-        "bearerFormat": "Dev Portal API token",
-        "description": "Paste the Dev Portal API key. The OpenAPI UI sends it in the `Authorization` header.",
-        "type": "http",
-        "scheme": "bearer"
-      }
-    },
-    "responses": {
-      "NotFound": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ServiceError"
-            },
-            "examples": {
-              "stackNotFound": {
-                "$ref": "#/components/examples/StackNotFound"
-              }
-            }
-          }
-        },
-        "description": "Stack not found."
-      },
-      "Conflict": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ServiceError"
-            },
-            "examples": {
-              "maxStacksLimitReached": {
-                "$ref": "#/components/examples/MaxStacksLimitReached"
-              }
-            }
-          }
-        },
-        "description": "The request conflicts with the current service state."
-      },
-      "InternalServerError": {
-        "description": "Internal server error.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ServiceError"
-            },
-            "examples": {
-              "internalServerError": {
-                "$ref": "#/components/examples/InternalServerError"
-              }
-            }
+        "properties": {
+          "name": {
+            "description": "Stack name.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StackState"
+          },
+          "createdAt": {
+            "description": "ISO-8601 timestamp of stack creation.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "terminationDate": {
+            "description": "ISO-8601 timestamp when the stack will be terminated.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "splunkVersion": {
+            "description": "Splunk version running on the stack.",
+            "type": "string"
+          },
+          "stackAccessDetails": {
+            "description": "Splunk login details. Present only when the stack has access details available.",
+            "$ref": "#/components/schemas/StackAccessDetails"
+          },
+          "id": {
+            "description": "Unique stack identifier.",
+            "type": "string"
           }
         }
       },
-      "BadRequest": {
-        "description": "The request is invalid.",
-        "content": {
-          "application/json": {
-            "examples": {
-              "invalidSplunkVersion": {
-                "$ref": "#/components/examples/InvalidSplunkVersion"
-              },
-              "invalidRequestBody": {
-                "$ref": "#/components/examples/InvalidRequestBody"
-              }
-            },
-            "schema": {
-              "$ref": "#/components/schemas/ServiceError"
-            }
+      "StackState": {
+        "type": "string",
+        "enum": [
+          "CREATING",
+          "RUNNING",
+          "STOPPING",
+          "ERROR"
+        ]
+      },
+      "ServiceError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "description": "Machine-readable service error code. The set of codes is extensible; clients must handle unknown values.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human readable error message"
           }
-        }
-      },
-      "Unauthorized": {
-        "description": "The user isn't authenticated.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ServiceError"
-            },
-            "examples": {
-              "missingAPIKey": {
-                "$ref": "#/components/examples/MissingAPIKey"
-              }
-            }
-          }
-        }
-      },
-      "Forbidden": {
-        "description": "The operation isn't authorized.",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ServiceError"
-            },
-            "examples": {
-              "userSuspended": {
-                "$ref": "#/components/examples/UserSuspended"
-              },
-              "userNotWhitelisted": {
-                "$ref": "#/components/examples/UserNotWhitelisted"
-              }
-            }
-          }
-        }
-      }
-    },
-    "examples": {
-      "UserSuspended": {
-        "value": {
-          "code": "Forbidden",
-          "message": "user suspended"
-        }
-      },
-      "UserNotWhitelisted": {
-        "value": {
-          "code": "Forbidden",
-          "message": "user not whitelisted"
-        }
-      },
-      "StackNotFound": {
-        "value": {
-          "code": "NotFound",
-          "message": "resource not found"
-        }
-      },
-      "MaxStacksLimitReached": {
-        "value": {
-          "code": "MaxStacksLimitReached",
-          "message": "maximal stacks limit reached"
-        }
-      },
-      "InternalServerError": {
-        "value": {
-          "code": "InternalServerError",
-          "message": "Internal server error"
-        }
-      },
-      "InvalidRequestBody": {
-        "value": {
-          "code": "InvalidRequest",
-          "message": "invalid request"
-        }
-      },
-      "InvalidSplunkVersion": {
-        "value": {
-          "code": "InvalidRequest",
-          "message": "unknown splunk version: 9.9.9999.9"
-        }
-      },
-      "MissingAPIKey": {
-        "value": {
-          "code": "Unauthorized",
-          "message": "missing API Key in request"
-        }
-      }
-    },
-    "headers": {
-      "RetryAfter": {
-        "description": "Seconds to wait before polling this resource again. Sent while the stack `state` is `CREATING` or `STOPPING`",
-        "schema": {
-          "type": "integer"
         }
       }
     }
@@ -636,5 +625,16 @@
     "title": "SCTS API",
     "version": "v1.0",
     "description": "Splunk Cloud Testing Sandbox API for provisioning and managing short-lived\nSplunk stacks.\n"
-  }
+  },
+  "servers": [
+    {
+      "url": "https://scts.dev.splunk.com",
+      "description": "Production"
+    }
+  ],
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ]
 }

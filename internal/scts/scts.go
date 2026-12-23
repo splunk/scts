@@ -484,8 +484,10 @@ func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVers
 			} else if version == splunkVersionBetaThenLatest {
 				req.SplunkVersion = nil // No beta release avail at this time, request latest stable version.
 			} else {
-				// TODO: error code
-				return fmt.Errorf("no beta release available at this time")
+				return commandError{
+					err:       fmt.Errorf("no beta release available at this time"),
+					errorCode: errorCodeBetaReleaseUnavail,
+				}
 			}
 		case resp.JSON401 != nil:
 			return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
@@ -610,10 +612,13 @@ func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVers
 			}
 		}
 
+		// TODO: If we decide not to have ERROR state we should remove this.
 		if detail.State != stackStateRunning {
-			// TODO: potentially we could make the id a field in `--output=json`, such that CI systems can
-			// delete this stack afterwards.
-			return fmt.Errorf("stack (id: %v) failed to start; state = %v", detail.ID, detail.State)
+			return commandError{
+				err:       fmt.Errorf("stack (id: %v) failed to start; state = %v", detail.ID, detail.State),
+				errorCode: errorCodeStackFailedToStart,
+				stackID:   detail.ID,
+			}
 		}
 
 		if s.outputFormat != outputFormatText {
@@ -624,13 +629,21 @@ func (s *sctsCLI) createStack(ctx context.Context, wait bool, version splunkVers
 
 		return nil
 	case resp.JSON400 != nil:
-		return fmt.Errorf("bad request: %v", resp.JSON400.Message)
+		err := fmt.Errorf("bad request: %v", resp.JSON400.Message)
+		if resp.JSON400.Code == "InvalidSplunkVersion" {
+			return commandError{err: err, errorCode: errorCodeInvalidSplunkVersion}
+		}
+		return err
 	case resp.JSON401 != nil:
 		return fmt.Errorf("unauthorized: %v", resp.JSON401.Message)
 	case resp.JSON403 != nil:
 		return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
 	case resp.JSON409 != nil:
-		return fmt.Errorf("conflict: %v", resp.JSON409.Message)
+		err := fmt.Errorf("conflict: %v", resp.JSON409.Message)
+		if resp.JSON409.Code == "MaxStacksLimitReached" {
+			return commandError{err: err, errorCode: errorCodeMaxStacksLimitReached}
+		}
+		return err
 	case resp.JSON500 != nil:
 		return fmt.Errorf("server error: %v", resp.JSON500.Message)
 	default:
@@ -664,7 +677,10 @@ func (s *sctsCLI) deleteStack(ctx context.Context, id string, wait, confirm bool
 		case resp.JSON403 != nil:
 			return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
 		case resp.JSON404 != nil:
-			return fmt.Errorf("not found: %v", resp.JSON404.Message)
+			return commandError{
+				errorCode: errorCodeStackNotFound,
+				err:       fmt.Errorf("not found: %v", resp.JSON404.Message),
+			}
 		case resp.JSON500 != nil:
 			return fmt.Errorf("server error: %v", resp.JSON500.Message)
 		default:
@@ -722,9 +738,15 @@ func (s *sctsCLI) deleteStack(ctx context.Context, id string, wait, confirm bool
 		if confirm {
 			// This could happen if someone leaves the terminal session running and
 			// confirms the deletion after a while.
-			return fmt.Errorf("stack already removed: %v", resp.JSON404.Message)
+			return commandError{
+				errorCode: errorCodeStackNotFound,
+				err:       fmt.Errorf("stack already removed: %v", resp.JSON404.Message),
+			}
 		}
-		return fmt.Errorf("not found: %v", resp.JSON404.Message)
+		return commandError{
+			errorCode: errorCodeStackNotFound,
+			err:       fmt.Errorf("not found: %v", resp.JSON404.Message),
+		}
 	case resp.JSON500 != nil:
 		return fmt.Errorf("server error: %v", resp.JSON500.Message)
 	default:
@@ -878,7 +900,10 @@ func (s *sctsCLI) getStack(ctx context.Context, id string) error {
 	case resp.JSON403 != nil:
 		return fmt.Errorf("forbidden: %v", resp.JSON403.Message)
 	case resp.JSON404 != nil:
-		return fmt.Errorf("not found: %v", resp.JSON404.Message)
+		return commandError{
+			errorCode: errorCodeStackNotFound,
+			err:       fmt.Errorf("not found: %v", resp.JSON404.Message),
+		}
 	case resp.JSON500 != nil:
 		return fmt.Errorf("server error: %v", resp.JSON500.Message)
 	default:
